@@ -1,10 +1,54 @@
 import re
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
+from app import models
 from app.main import app
-from app.auth import hash_password, verify_password, is_common_password
+from app.auth import create_user, hash_password, verify_password, is_common_password
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def password_change_client():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    models.Base.metadata.create_all(bind=engine)
+    test_session_factory = sessionmaker(bind=engine)
+
+    def override_get_db():
+        db = test_session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[models.get_db] = override_get_db
+    with test_session_factory() as db:
+        create_user(db, "passworduser", "password@example.com", "CurrentPass123!")
+
+    test_client = TestClient(app)
+    yield test_client, test_session_factory
+    app.dependency_overrides.pop(models.get_db, None)
+    engine.dispose()
+
+
+def authenticate_with_csrf(test_client):
+    form = test_client.get("/login")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+    response = test_client.post("/login", data={
+        "username": "passworduser",
+        "password": "CurrentPass123!",
+        "csrf_token": token_match.group(1),
+    }, follow_redirects=False)
+    assert response.status_code == 303, response.text
 
 def test_password_hashing():
     plain = "SuperSecretPass123!"
@@ -61,6 +105,85 @@ def test_logout_requires_post_and_csrf_token():
     csrf_client = TestClient(app)
     assert csrf_client.get("/logout").status_code == 405
     assert csrf_client.post("/logout").status_code == 403
+
+
+def test_change_password_rejects_wrong_current_password(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    form = test_client.get("/account/password")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+
+    response = test_client.post("/account/password", data={
+        "current_password": "WrongCurrentPass123!",
+        "new_password": "NewValidPassword123!",
+        "confirm_password": "NewValidPassword123!",
+        "csrf_token": token_match.group(1),
+    })
+    assert response.status_code == 200
+    assert "Nieprawidłowe aktualne hasło" in response.text
+    with session_factory() as db:
+        user = db.query(models.User).filter_by(username="passworduser").one()
+        assert verify_password("CurrentPass123!", user.password_hash)
+
+
+def test_change_password_rejects_mismatched_new_passwords(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    form = test_client.get("/account/password")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+
+    response = test_client.post("/account/password", data={
+        "current_password": "CurrentPass123!",
+        "new_password": "NewValidPassword123!",
+        "confirm_password": "DifferentPassword123!",
+        "csrf_token": token_match.group(1),
+    })
+    assert response.status_code == 200
+    assert "Nowe hasła nie są takie same" in response.text
+    with session_factory() as db:
+        user = db.query(models.User).filter_by(username="passworduser").one()
+        assert verify_password("CurrentPass123!", user.password_hash)
+
+
+def test_change_password_updates_hash(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    form = test_client.get("/account/password")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+
+    response = test_client.post("/account/password", data={
+        "current_password": "CurrentPass123!",
+        "new_password": "NewValidPassword123!",
+        "confirm_password": "NewValidPassword123!",
+        "csrf_token": token_match.group(1),
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "Hasło zostało zmienione" in response.text
+    with session_factory() as db:
+        user = db.query(models.User).filter_by(username="passworduser").one()
+        assert verify_password("NewValidPassword123!", user.password_hash)
+        assert not verify_password("CurrentPass123!", user.password_hash)
+
+
+def test_change_password_requires_authentication():
+    test_client = TestClient(app)
+    response = test_client.get("/account/password", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+def test_change_password_requires_csrf_token(password_change_client):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+    response = test_client.post("/account/password", data={
+        "current_password": "CurrentPass123!",
+        "new_password": "NewValidPassword123!",
+        "confirm_password": "NewValidPassword123!",
+    })
+    assert response.status_code == 403
 
 def test_xss_escaping():
     # Sprawdź, że szablon używa |e

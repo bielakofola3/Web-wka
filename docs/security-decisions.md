@@ -3,7 +3,7 @@
 ## Hasła (W-02, W-14, W-15)
 - Argon2id z parametrami: memory_cost=65536, time_cost=3, parallelism=4
 - Minimalna długość 8 znaków, odrzucanie popularnych haseł
-- Zmiana hasła wymaga podania starego (do zaimplementowania w pełnej wersji)
+- Zmiana hasła wymaga podania starego hasła; nowe jest walidowane i zapisywane jako hash Argon2id
 
 ## Sesje (W-04, W-05)
 - SessionMiddleware z cookie: Secure, HttpOnly, SameSite=Lax

@@ -100,6 +100,55 @@ def logout(request: Request, csrf_token: str = Form("")):
     request.session.clear()
     return RedirectResponse("/", status_code=303)
 
+@router.get("/account/password", response_class=HTMLResponse)
+def change_password_form(request: Request, changed: bool = False, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    return templates.TemplateResponse(request, "change_password.html", {
+        "user": user,
+        "csrf_token": get_csrf_token(request),
+        "error": None,
+        "changed": changed,
+    })
+
+@router.post("/account/password")
+@limiter.limit("5/minute")
+def change_password(
+    request: Request,
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    confirm_password: str = Form(...),
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db)
+):
+    verify_csrf_token(request, csrf_token)
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+
+    error = None
+    if not verify_password(current_password, user.password_hash):
+        error = "Nieprawidłowe aktualne hasło."
+    elif new_password != confirm_password:
+        error = "Nowe hasła nie są takie same."
+    elif is_common_password(new_password):
+        error = "Nowe hasło jest zbyt słabe lub popularne (minimum 8 znaków)."
+
+    if error:
+        return templates.TemplateResponse(request, "change_password.html", {
+            "user": user,
+            "csrf_token": get_csrf_token(request),
+            "error": error,
+            "changed": False,
+        })
+
+    user.password_hash = hash_password(new_password)
+    db.commit()
+    request.session.pop("csrf_token", None)
+    get_csrf_token(request)
+    return RedirectResponse("/account/password?changed=true", status_code=303)
+
 @router.get("/post/new", response_class=HTMLResponse)
 def new_post_form(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
