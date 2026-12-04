@@ -13,7 +13,10 @@
             {% if user %}
                 <span>Witaj, {{ user.username }}</span>
                 <a href="/post/new">Nowy post</a>
-                <a href="/logout">Wyloguj</a>
+                <form method="post" action="/logout">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit">Wyloguj</button>
+                </form>
             {% else %}
                 <a href="/login">Zaloguj</a>
                 <a href="/register">Rejestracja</a>

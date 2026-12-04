@@ -7,7 +7,7 @@
         <div class="content">{{ post.content | e }}</div>
         {% if user and user.id == post.author_id %}
             <form method="post" action="/post/{{ post.id }}/delete" style="display:inline">
-                <input type="hidden" name="csrftoken" value="{{ request.state.csrftoken }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="danger">Usuń post</button>
             </form>
         {% endif %}
@@ -24,7 +24,7 @@
     {% endfor %}
     {% if user %}
         <form method="post" action="/post/{{ post.id }}/comment">
-            <input type="hidden" name="csrftoken" value="{{ request.state.csrftoken }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <textarea name="content" required minlength="2" placeholder="Dodaj komentarz..."></textarea>
             <button type="submit">Dodaj</button>
         </form>

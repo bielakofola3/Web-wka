@@ -37,7 +37,7 @@ graph TD
 | W-02 Hasła Argon2id | `passlib` z Argon2id (m=65536, t=3, p=4 lub zgodnie z OWASP) |
 | W-04 Ciasteczka sesji | Secure, HttpOnly, SameSite=Lax |
 | W-05 Nowa sesja / unieważnienie | SessionMiddleware + czyszczenie przy logout |
-| W-06 CSRF | `starlette-csrf` + token w formularzach |
+| W-06 CSRF | Losowy token powiązany z sesją, wymagany w każdym formularzu POST |
 | W-08 XSS | Auto-escaping Jinja2 + CSP |
 | W-09 SQLi | SQLAlchemy ORM / parametryzowane |
 | W-11 HTTPS | Reverse proxy / LB z certyfikatem |

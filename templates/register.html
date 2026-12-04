@@ -4,7 +4,7 @@
     <h2>Rejestracja</h2>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
     <form method="post">
-        <input type="hidden" name="csrftoken" value="{{ request.state.csrftoken }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Nazwa użytkownika<br><input type="text" name="username" required minlength="3" maxlength="50"></label>
         <label>Email<br><input type="email" name="email" required></label>
         <label>Hasło (min. 8 znaków)<br><input type="password" name="password" required minlength="8"></label>

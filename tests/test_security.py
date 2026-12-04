@@ -1,4 +1,5 @@
-import pytest
+import re
+
 from fastapi.testclient import TestClient
 from app.main import app
 from app.auth import hash_password, verify_password, is_common_password
@@ -18,16 +19,48 @@ def test_common_password_rejected():
     assert is_common_password("short")
     assert not is_common_password("UniqueLongPassphrase99")
 
-def test_register_login_flow():
-    # Rejestracja
-    resp = client.post("/register", data={
+def test_register_rejects_missing_csrf_token():
+    csrf_client = TestClient(app)
+    resp = csrf_client.post("/register", data={
         "username": "testuser",
         "email": "test@example.com",
         "password": "UniqueLongPassphrase99",
-        "csrftoken": "test"  # w testach CSRF może być wyłączony lub mockowany
-    }, follow_redirects=False)
-    # W prawdziwych testach trzeba obsłużyć CSRF; tu uproszczenie
-    assert resp.status_code in (200, 303, 422)
+    })
+    assert resp.status_code == 403
+
+
+def test_register_rejects_invalid_csrf_token():
+    csrf_client = TestClient(app)
+    csrf_client.get("/register")
+    resp = csrf_client.post("/register", data={
+        "username": "testuser",
+        "email": "test@example.com",
+        "password": "UniqueLongPassphrase99",
+        "csrf_token": "invalid-token",
+    })
+    assert resp.status_code == 403
+
+
+def test_register_accepts_csrf_token_from_form():
+    csrf_client = TestClient(app)
+    form = csrf_client.get("/register")
+    match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert match is not None
+
+    resp = csrf_client.post("/register", data={
+        "username": "testuser",
+        "email": "test@example.com",
+        "password": "short",
+        "csrf_token": match.group(1),
+    })
+    assert resp.status_code == 200
+    assert "Hasło zbyt słabe" in resp.text
+
+
+def test_logout_requires_post_and_csrf_token():
+    csrf_client = TestClient(app)
+    assert csrf_client.get("/logout").status_code == 405
+    assert csrf_client.post("/logout").status_code == 403
 
 def test_xss_escaping():
     # Sprawdź, że szablon używa |e

@@ -3,7 +3,6 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-from starlette_csrf import CSRFMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -19,7 +18,6 @@ app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None)  # Wyłączone d
 
 # Sekrety z env (nigdy w kodzie)
 SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production-use-strong-random")
-CSRF_SECRET = os.getenv("CSRF_SECRET", SECRET_KEY)
 
 # Sesje: Secure, HttpOnly, SameSite
 app.add_middleware(
@@ -31,18 +29,6 @@ app.add_middleware(
     https_only=False,  # W prod True; lokalnie ustaw False jeśli HTTP
     path="/",
 )
-
-# CSRF
-#app.add_middleware(
-#    CSRFMiddleware,
-#    secret=CSRF_SECRET,
-#    sensitive_cookies={"myco_session"},   # nazwa ciasteczka sesji
-#    cookie_name="csrftoken",
-#    header_name="x-csrftoken",
-#    cookie_secure=False,                  # False na localhost
-#    cookie_samesite="lax",
-#    cookie_httponly=False,
-#)
 
 # Rate limiting
 limiter = Limiter(key_func=get_remote_address)

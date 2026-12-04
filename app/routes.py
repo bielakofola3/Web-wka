@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models import get_db, User, Post, Comment
+from .csrf import get_csrf_token, verify_csrf_token
 from .auth import (
     hash_password, verify_password, get_user_by_username, get_user_by_email,
     create_user, is_common_password
@@ -28,11 +29,15 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
 def index(request: Request, db: Session = Depends(get_db)):
     posts = db.query(Post).order_by(Post.created_at.desc()).limit(20).all()
     user = get_current_user(request, db)
-    return templates.TemplateResponse(request, "index.html", {"posts": posts, "user": user})
+    return templates.TemplateResponse(request, "index.html", {
+        "posts": posts, "user": user, "csrf_token": get_csrf_token(request)
+    })
 
 @router.get("/register", response_class=HTMLResponse)
 def register_form(request: Request):
-    return templates.TemplateResponse(request, "register.html", {"error": None})
+    return templates.TemplateResponse(request, "register.html", {
+        "error": None, "csrf_token": get_csrf_token(request)
+    })
 
 @router.post("/register")
 def register(
@@ -40,15 +45,19 @@ def register(
     username: str = Form(...),
     email: str = Form(...),
     password: str = Form(...),
+    csrf_token: str = Form(""),
     db: Session = Depends(get_db)
 ):
+    verify_csrf_token(request, csrf_token)
     if is_common_password(password):
         return templates.TemplateResponse(request, "register.html", {
-            "error": "Hasło zbyt słabe lub popularne (min. 8 znaków)"
+            "error": "Hasło zbyt słabe lub popularne (min. 8 znaków)",
+            "csrf_token": get_csrf_token(request)
         })
     if get_user_by_username(db, username) or get_user_by_email(db, email):
         return templates.TemplateResponse(request, "register.html", {
-            "error": "Użytkownik lub email już istnieje"
+            "error": "Użytkownik lub email już istnieje",
+            "csrf_token": get_csrf_token(request)
         })
     user = create_user(db, username, email, password)
     logger.info(f"Nowa rejestracja: {username} z IP {request.client.host}")
@@ -56,7 +65,9 @@ def register(
 
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"error": None})
+    return templates.TemplateResponse(request, "login.html", {
+        "error": None, "csrf_token": get_csrf_token(request)
+    })
 
 @router.post("/login")
 @limiter.limit("5/minute")
@@ -64,23 +75,28 @@ def login(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    csrf_token: str = Form(""),
     db: Session = Depends(get_db)
 ):
+    verify_csrf_token(request, csrf_token)
     user = get_user_by_username(db, username)
     if not user or not verify_password(password, user.password_hash):
         logger.warning(f"Nieudane logowanie: {username} z IP {request.client.host}")
         return templates.TemplateResponse(request, "login.html", {
-            "error": "Nieprawidłowy login lub hasło"
+            "error": "Nieprawidłowy login lub hasło",
+            "csrf_token": get_csrf_token(request)
         })
     # Nowa sesja
     request.session.clear()
     request.session["user_id"] = user.id
     request.session["username"] = user.username
+    get_csrf_token(request)
     logger.info(f"Logowanie: {username} z IP {request.client.host}")
     return RedirectResponse("/", status_code=303)
 
-@router.get("/logout")
-def logout(request: Request):
+@router.post("/logout")
+def logout(request: Request, csrf_token: str = Form("")):
+    verify_csrf_token(request, csrf_token)
     request.session.clear()
     return RedirectResponse("/", status_code=303)
 
@@ -89,15 +105,19 @@ def new_post_form(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
-    return templates.TemplateResponse(request, "new_post.html", {"user": user})
+    return templates.TemplateResponse(request, "new_post.html", {
+        "user": user, "csrf_token": get_csrf_token(request)
+    })
 
 @router.post("/post/new")
 def create_post(
     request: Request,
     title: str = Form(...),
     content: str = Form(...),
+    csrf_token: str = Form(""),
     db: Session = Depends(get_db)
 ):
+    verify_csrf_token(request, csrf_token)
     user = get_current_user(request, db)
     if not user:
         raise HTTPException(status_code=401)
@@ -116,7 +136,8 @@ def view_post(request: Request, post_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404)
     user = get_current_user(request, db)
     return templates.TemplateResponse(request, "post.html", {
-        "post": post, "user": user, "comments": post.comments
+        "post": post, "user": user, "comments": post.comments,
+        "csrf_token": get_csrf_token(request)
     })
 
 @router.post("/post/{post_id}/comment")
@@ -124,8 +145,10 @@ def add_comment(
     request: Request,
     post_id: int,
     content: str = Form(...),
+    csrf_token: str = Form(""),
     db: Session = Depends(get_db)
 ):
+    verify_csrf_token(request, csrf_token)
     user = get_current_user(request, db)
     if not user:
         raise HTTPException(status_code=401)
@@ -137,7 +160,13 @@ def add_comment(
     return RedirectResponse(f"/post/{post_id}", status_code=303)
 
 @router.post("/post/{post_id}/delete")
-def delete_post(request: Request, post_id: int, db: Session = Depends(get_db)):
+def delete_post(
+    request: Request,
+    post_id: int,
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db)
+):
+    verify_csrf_token(request, csrf_token)
     user = get_current_user(request, db)
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post or not user or post.author_id != user.id:

@@ -11,8 +11,8 @@
 - Wylogowanie czyści sesję po stronie serwera
 
 ## CSRF (W-06)
-- Middleware `starlette-csrf`
-- Token w każdym formularzu POST
+- Losowy token CSRF przechowywany w sesji i dodany do każdego formularza POST
+- Porównanie tokenu przed wykonaniem operacji zmieniającej stan
 - Operacje zmieniające dane tylko przez POST
 
 ## Autoryzacja (W-07)
