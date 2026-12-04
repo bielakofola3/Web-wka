@@ -28,11 +28,11 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
 def index(request: Request, db: Session = Depends(get_db)):
     posts = db.query(Post).order_by(Post.created_at.desc()).limit(20).all()
     user = get_current_user(request, db)
-    return templates.TemplateResponse("index.html", {"request": request, "posts": posts, "user": user})
+    return templates.TemplateResponse(request, "index.html", {"posts": posts, "user": user})
 
 @router.get("/register", response_class=HTMLResponse)
 def register_form(request: Request):
-    return templates.TemplateResponse("register.html", {"request": request, "error": None})
+    return templates.TemplateResponse(request, "register.html", {"error": None})
 
 @router.post("/register")
 def register(
@@ -43,12 +43,12 @@ def register(
     db: Session = Depends(get_db)
 ):
     if is_common_password(password):
-        return templates.TemplateResponse("register.html", {
-            "request": request, "error": "Hasło zbyt słabe lub popularne (min. 8 znaków)"
+        return templates.TemplateResponse(request, "register.html", {
+            "error": "Hasło zbyt słabe lub popularne (min. 8 znaków)"
         })
     if get_user_by_username(db, username) or get_user_by_email(db, email):
-        return templates.TemplateResponse("register.html", {
-            "request": request, "error": "Użytkownik lub email już istnieje"
+        return templates.TemplateResponse(request, "register.html", {
+            "error": "Użytkownik lub email już istnieje"
         })
     user = create_user(db, username, email, password)
     logger.info(f"Nowa rejestracja: {username} z IP {request.client.host}")
@@ -56,7 +56,7 @@ def register(
 
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
-    return templates.TemplateResponse("login.html", {"request": request, "error": None})
+    return templates.TemplateResponse(request, "login.html", {"error": None})
 
 @router.post("/login")
 @limiter.limit("5/minute")
@@ -69,8 +69,8 @@ def login(
     user = get_user_by_username(db, username)
     if not user or not verify_password(password, user.password_hash):
         logger.warning(f"Nieudane logowanie: {username} z IP {request.client.host}")
-        return templates.TemplateResponse("login.html", {
-            "request": request, "error": "Nieprawidłowy login lub hasło"
+        return templates.TemplateResponse(request, "login.html", {
+            "error": "Nieprawidłowy login lub hasło"
         })
     # Nowa sesja
     request.session.clear()
@@ -89,7 +89,7 @@ def new_post_form(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
-    return templates.TemplateResponse("new_post.html", {"request": request, "user": user})
+    return templates.TemplateResponse(request, "new_post.html", {"user": user})
 
 @router.post("/post/new")
 def create_post(
@@ -115,8 +115,8 @@ def view_post(request: Request, post_id: int, db: Session = Depends(get_db)):
     if not post:
         raise HTTPException(status_code=404)
     user = get_current_user(request, db)
-    return templates.TemplateResponse("post.html", {
-        "request": request, "post": post, "user": user, "comments": post.comments
+    return templates.TemplateResponse(request, "post.html", {
+        "post": post, "user": user, "comments": post.comments
     })
 
 @router.post("/post/{post_id}/comment")
