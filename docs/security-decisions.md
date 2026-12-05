@@ -34,6 +34,8 @@
 - Load balancer przed aplikacją
 - Tylko 80/443 z internetu
 - Sekrety w secret managerze / GitHub Secrets
+- FastAPI uruchamiane z `debug=False`; nieobsłużone wyjątki zwracają ogólny HTTP 500, a szczegóły są zapisywane wyłącznie w logach serwera
+- Ścieżki `/.git` zwracają HTTP 404, a `.git` jest wykluczone z kontekstu budowania Dockera przez `.dockerignore`
 
 ## CI/CD (W-21, W-24–W-28)
 - Testy przy każdym PR

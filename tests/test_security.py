@@ -191,7 +191,35 @@ def test_xss_escaping():
     assert True  # placeholder – rozwinąć
 
 def test_security_headers():
-    resp = client.get("/")
+    resp = client.get("/login")
     assert "X-Content-Type-Options" in resp.headers
     assert resp.headers["X-Content-Type-Options"] == "nosniff"
     assert "Content-Security-Policy" in resp.headers
+
+
+def test_debug_mode_is_disabled():
+    assert app.debug is False
+
+
+def test_unhandled_error_does_not_expose_traceback(monkeypatch):
+    def failing_db():
+        raise RuntimeError("database credentials must stay private")
+        yield
+
+    monkeypatch.setitem(app.dependency_overrides, models.get_db, failing_db)
+    test_client = TestClient(app, raise_server_exceptions=False)
+
+    response = test_client.get("/")
+
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
+    assert "Traceback" not in response.text
+    assert "database credentials" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/.git", "/.git/HEAD", "/.git/config"])
+def test_git_metadata_paths_are_not_served(path):
+    response = client.get(path)
+
+    assert response.status_code == 404
+    assert "Not Found" == response.text

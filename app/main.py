@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -7,6 +7,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 import os
+import logging
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -14,7 +15,14 @@ load_dotenv()
 from .models import init_db
 from .routes import router
 
-app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None)  # Wyłączone docs w prod
+app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None, debug=False)
+logger = logging.getLogger("mycoforum")
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled server error for %s %s", request.method, request.url.path)
+    return PlainTextResponse("Internal Server Error", status_code=500)
 
 # Sekrety z env (nigdy w kodzie)
 SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production-use-strong-random")
@@ -38,7 +46,10 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Security headers middleware
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    if ".git" in request.url.path.lower().split("/"):
+        response = PlainTextResponse("Not Found", status_code=404)
+    else:
+        response = await call_next(request)
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
