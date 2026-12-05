@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -38,7 +37,8 @@ jobs:
           DATABASE_URL: postgresql://myco:myco@localhost:5432/mycoforum_test
           SECRET_KEY: test-secret-key-for-ci-only
           CSRF_SECRET: test-csrf-secret
-        run: pytest tests/ -v
+          FORCE_HTTPS: "false"
+        run: python -m pytest tests/ -v
 
   # SAST example (Semgrep)
   semgrep:
