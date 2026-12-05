@@ -40,11 +40,14 @@ jobs:
           FORCE_HTTPS: "false"
         run: python -m pytest tests/ -v
 
-  # SAST example (Semgrep)
   semgrep:
+    name: Semgrep SAST
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container:
+      image: semgrep/semgrep
     steps:
       - uses: actions/checkout@v4
-      - uses: returntocorp/semgrep-action@v1
-        with:
-          config: p/owasp-top-ten
+      - name: Scan with Semgrep CE
+        run: semgrep scan --config p/owasp-top-ten --error .
