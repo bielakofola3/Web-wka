@@ -223,3 +223,31 @@ def test_git_metadata_paths_are_not_served(path):
 
     assert response.status_code == 404
     assert "Not Found" == response.text
+
+
+@pytest.mark.parametrize("parameter", [
+    "password",
+    "current_password",
+    "new_password",
+    "confirm_password",
+    "token",
+    "csrf_token",
+    "access-token",
+    "client_secret",
+    "api_key",
+])
+def test_sensitive_query_parameters_are_rejected(parameter):
+    response = client.get(f"/login?{parameter}=private-value")
+
+    assert response.status_code == 400
+    assert response.text == "Sensitive values are not accepted in URLs"
+    assert "private-value" not in response.text
+
+
+def test_sensitive_query_is_rejected_before_https_redirect(monkeypatch):
+    monkeypatch.setenv("FORCE_HTTPS", "true")
+
+    response = client.get("/login?access_token=private-value", follow_redirects=False)
+
+    assert response.status_code == 400
+    assert "location" not in response.headers

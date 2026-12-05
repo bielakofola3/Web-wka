@@ -36,6 +36,7 @@
 - Sekrety w secret managerze / GitHub Secrets
 - FastAPI uruchamiane z `debug=False`; nieobsłużone wyjątki zwracają ogólny HTTP 500, a szczegóły są zapisywane wyłącznie w logach serwera
 - Ścieżki `/.git` zwracają HTTP 404, a `.git` jest wykluczone z kontekstu budowania Dockera przez `.dockerignore`
+- Hasła i tokeny są przesyłane w treści żądań POST; żądania z typowymi nazwami parametrów sekretów w query stringu są odrzucane kodem HTTP 400
 
 ## CI/CD (W-21, W-24–W-28)
 - Testy przy każdym PR

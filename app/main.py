@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -17,6 +17,45 @@ from .routes import router
 
 app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None, debug=False)
 logger = logging.getLogger("mycoforum")
+SENSITIVE_QUERY_PARAMETERS = {
+    "password",
+    "passwd",
+    "pwd",
+    "current_password",
+    "new_password",
+    "confirm_password",
+    "token",
+    "csrf_token",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "secret",
+    "client_secret",
+    "api_key",
+}
+
+
+def has_sensitive_query_parameter(request: Request) -> bool:
+    return any(
+        name.lower().replace("-", "_") in SENSITIVE_QUERY_PARAMETERS
+        for name in request.query_params.keys()
+    )
+
+
+def add_security_headers(response: Response) -> Response:
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "frame-ancestors 'none'"
+    )
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    return response
 
 
 @app.exception_handler(Exception)
@@ -50,19 +89,7 @@ async def security_headers(request: Request, call_next):
         response = PlainTextResponse("Not Found", status_code=404)
     else:
         response = await call_next(request)
-    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
-        "frame-ancestors 'none'"
-    )
-    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    return response
+    return add_security_headers(response)
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
@@ -76,6 +103,12 @@ def startup():
 # Redirect HTTP→HTTPS jeśli za proxy (w prod ustawić)
 @app.middleware("http")
 async def https_redirect(request: Request, call_next):
+    if has_sensitive_query_parameter(request):
+        response = PlainTextResponse(
+            "Sensitive values are not accepted in URLs",
+            status_code=400,
+        )
+        return add_security_headers(response)
     if os.getenv("FORCE_HTTPS", "false").lower() == "true":
         if request.url.scheme == "http":
             url = request.url.replace(scheme="https")
