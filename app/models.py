@@ -3,7 +3,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from sqlalchemy.sql import func
 import os
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://myco:myco@localhost:5432/mycoforum")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg2://myco:myco@localhost:5432/mycoforum")
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

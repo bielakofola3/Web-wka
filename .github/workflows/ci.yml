@@ -24,8 +24,8 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
         with:
           python-version: "3.12"
       - name: Install deps
@@ -34,7 +34,7 @@ jobs:
           pip install -r requirements.txt
       - name: Run tests
         env:
-          DATABASE_URL: postgresql://myco:myco@localhost:5432/mycoforum_test
+          DATABASE_URL: postgresql+psycopg2://myco:myco@localhost:5432/mycoforum_test
           SECRET_KEY: test-secret-key-for-ci-only
           CSRF_SECRET: test-csrf-secret
           FORCE_HTTPS: "false"
@@ -48,7 +48,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Scan with Semgrep CE
         run: semgrep scan --config p/owasp-top-ten --error .
 
@@ -56,8 +56,8 @@ jobs:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
         with:
           python-version: "3.12"
       - name: Install pip-audit
