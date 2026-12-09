@@ -71,13 +71,8 @@ uvicorn app.main:app --reload
 
 ## Użycie AI
 
-Projekt został wygenerowany i ziterowany z pomocą Grok (xAI). Cały kod został zweryfikowany przez zespół pod kątem bezpieczeństwa i wymagań przedmiotu. Odpowiadamy za każdą linię.
+Projekt został stworzony z pomocą AI. Cały kod został zweryfikowany przez zespół pod kątem bezpieczeństwa i wymagań przedmiotu. Odpowiadamy za każdą linię.
 
-## Podział pracy (do uzupełnienia przez zespół)
-
-- Osoba 1: Auth, sesje, hasła
-- Osoba 2: Modele, posty, komentarze, autoryzacja
-- Osoba 3: Infra, CI/CD, hardening, dokumentacja
 
 ## Repo publiczne
 
