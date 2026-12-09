@@ -15,6 +15,18 @@
 - Licznik obejmuje także nazwy użytkowników, które nie istnieją, i jest przechowywany w bazie, więc działa wspólnie dla instancji aplikacji
 - Udane logowanie czyści licznik; obowiązuje też osobny limit IP `5/minute`
 
+## MFA
+- MFA jest opcjonalne per użytkownik; po konfiguracji logowanie nie ustanawia sesji przed weryfikacją drugiego czynnika
+- TOTP jest weryfikowane z tolerancją jednego kroku zegara i odrzuca ponowne użycie licznika
+- Sekret TOTP jest szyfrowany Fernetem; użyj osobnego `MFA_ENCRYPTION_KEY` w produkcji i przechowuj go poza bazą
+- Passkeys są weryfikowane biblioteką WebAuthn z challenge jednorazowym, 5-minutowym TTL, sprawdzeniem origin/RP ID i wymaganym user verification
+- Kody odzyskiwania są losowe, jednorazowe i w bazie przechowywane wyłącznie jako SHA-256
+- Dodawanie i usuwanie czynnika wymaga ponownego podania hasła; usunięcie wymaga także kodu TOTP/recovery
+- Weryfikacja MFA współdzieli licznik blokady logowania, a challenge/passkey endpointy mają limity żądań
+- Stan oczekujący na MFA wygasa po 5 minutach; wyzwania WebAuthn są jednorazowe i ich zużycie jest atomowe
+- Recovery codes można odnowić po ponownym potwierdzeniu hasła i istniejącego MFA
+- Ustaw `WEBAUTHN_RP_ID` i `WEBAUTHN_ORIGIN` zgodnie z publicznym originem; WebAuthn wymaga HTTPS poza localhost
+
 ## CSRF (W-06)
 - Losowy token CSRF przechowywany w sesji i dodany do każdego formularza POST
 - Porównanie tokenu przed wykonaniem operacji zmieniającej stan

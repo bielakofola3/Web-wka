@@ -27,6 +27,38 @@ class LoginAttempt(Base):
     window_started_at = Column(Integer, nullable=False)
     locked_until = Column(Integer, nullable=True)
 
+class TOTPFactor(Base):
+    __tablename__ = "totp_factors"
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    encrypted_secret = Column(String(512), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False)
+    last_counter = Column(Integer, nullable=False, default=-1)
+
+class WebAuthnCredential(Base):
+    __tablename__ = "webauthn_credentials"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    credential_id = Column(String(1024), unique=True, nullable=False)
+    public_key = Column(String(2048), nullable=False)
+    sign_count = Column(Integer, nullable=False, default=0)
+    transports = Column(String(256), nullable=True)
+    label = Column(String(80), nullable=False, default="Passkey")
+
+class MFARecoveryCode(Base):
+    __tablename__ = "mfa_recovery_codes"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False, unique=True)
+
+class WebAuthnChallenge(Base):
+    __tablename__ = "webauthn_challenges"
+    token = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    purpose = Column(String(32), nullable=False)
+    challenge = Column(String(256), nullable=False)
+    expires_at = Column(Integer, nullable=False)
+    consumed = Column(Boolean, nullable=False, default=False)
+
 class Post(Base):
     __tablename__ = "posts"
     id = Column(Integer, primary_key=True, index=True)

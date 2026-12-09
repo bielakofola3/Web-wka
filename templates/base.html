@@ -14,6 +14,7 @@
                 <span>Witaj, {{ user.username }}</span>
                 <a href="/post/new">Nowy post</a>
                 <a href="/account/password">Zmień hasło</a>
+                <a href="/account/security">Bezpieczeństwo</a>
                 <form method="post" action="/logout">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit">Wyloguj</button>

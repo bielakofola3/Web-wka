@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Bezpieczeństwo konta{% endblock %}
+{% block content %}
+    <h2>Bezpieczeństwo konta</h2>
+    <p>Status MFA: {% if totp_enabled or passkeys %}aktywne{% else %}nieaktywne{% endif %}</p>
+
+    <section>
+        <h3>Aplikacja uwierzytelniająca (TOTP)</h3>
+        {% if totp_enabled %}
+            <p>TOTP jest aktywne.</p>
+            <form method="post" action="/account/mfa/totp/disable">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label>Aktualne hasło<br><input type="password" name="password" required autocomplete="current-password"></label>
+                <label>Kod TOTP lub kod odzyskiwania<br><input name="code" required autocomplete="one-time-code"></label>
+                <button class="danger" type="submit">Wyłącz TOTP</button>
+            </form>
+        {% else %}
+            <form method="post" action="/account/mfa/totp/setup">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label>Aktualne hasło<br><input type="password" name="password" required autocomplete="current-password"></label>
+                <button type="submit">Skonfiguruj TOTP</button>
+            </form>
+        {% endif %}
+    </section>
+
+    <section>
+        <h3>Passkeys</h3>
+        {% for passkey in passkeys %}
+            <form method="post" action="/account/mfa/passkey/{{ passkey.id }}/delete">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <p>{{ passkey.label }}</p>
+                <label>Aktualne hasło<br><input type="password" name="password" required autocomplete="current-password"></label>
+                <label>Kod TOTP lub kod odzyskiwania<br><input name="code" required autocomplete="one-time-code"></label>
+                <button class="danger" type="submit">Usuń passkey</button>
+            </form>
+        {% else %}
+            <p>Brak zarejestrowanych passkeyów.</p>
+        {% endfor %}
+        <label>Nazwa passkeya (opcjonalna)<br><input id="passkey-name" maxlength="80" autocomplete="off"></label>
+        <label>Aktualne hasło<br><input id="passkey-password" type="password" required autocomplete="current-password"></label>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="button" data-passkey-options="/account/mfa/passkey/options" data-passkey-verify="/account/mfa/passkey/verify">Dodaj passkey</button>
+    </section>
+
+    <section>
+        <h3>Kody odzyskiwania</h3>
+        <p>Pozostało: {{ recovery_count }}. Każdy kod można użyć tylko raz.</p>
+        {% if recovery_count == 0 and (totp_enabled or passkeys) %}
+            <p class="error">Nie ma aktywnych kodów odzyskiwania. Wygeneruj nowy zestaw poniżej.</p>
+        {% endif %}
+        {% if totp_enabled or passkeys %}
+            <form method="post" action="/account/mfa/recovery/regenerate">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label>Aktualne hasło<br><input type="password" name="password" required autocomplete="current-password"></label>
+                <label>Kod TOTP lub odzyskiwania<br><input name="code" required autocomplete="one-time-code"></label>
+                <button type="submit">Wygeneruj nowe kody odzyskiwania</button>
+            </form>
+        {% endif %}
+    </section>
+    <p id="mfa-feedback" role="status" aria-live="polite"></p>
+    <script src="/static/mfa.js" defer></script>
+{% endblock %}

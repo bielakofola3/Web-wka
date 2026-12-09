@@ -34,6 +34,12 @@ Przy uruchomieniu za reverse proxy ustaw `FORWARDED_ALLOW_IPS` na adres lub CIDR
 
 Zdarzenia bezpieczeństwa są zapisywane w `logs/security.log` (JSON Lines), a także wypisywane na standardowe wyjście. Plik rotuje po 10 MiB i zachowuje pięć kopii; ma uprawnienia `0600`. Ścieżkę można zmienić zmienną `SECURITY_LOG_FILE`. Katalog `logs/` jest ignorowany przez Git.
 
+## MFA
+
+Użytkownik może aktywować TOTP w ustawieniach konta (`/account/security`) lub dodać passkey. Po włączeniu MFA logowanie wymaga najpierw hasła, a potem skonfigurowanego czynnika. Pierwszy czynnik generuje jednorazowe kody odzyskiwania; należy zapisać je poza urządzeniem, bo wyświetlają się tylko raz. Kody można później odnowić po ponownym podaniu hasła i istniejącego MFA. Weryfikacja MFA jest ograniczona licznikiem prób i 5-minutowym czasem na dokończenie logowania.
+
+Sekret TOTP jest szyfrowany kluczem pochodnym z `SECRET_KEY`. Dla produkcji zalecany jest osobny `MFA_ENCRYPTION_KEY`, generowany poleceniem `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; trzeba zachować go w menedżerze sekretów, bo jego utrata uniemożliwi odszyfrowanie sekretów TOTP. Dla passkeyów ustaw dokładnie `WEBAUTHN_RP_ID` (host bez portu) i `WEBAUTHN_ORIGIN` (pełny origin HTTPS, np. `https://forum.example.com`). Lokalnie wartości domyślne są `localhost` i `http://localhost:8000`; otwieraj stronę przez `localhost`, nie `127.0.0.1`. Przeglądarki wymagają HTTPS dla passkeyów poza `localhost`.
+
 ## Decyzje bezpieczeństwa
 
 | Wymaganie | Implementacja |

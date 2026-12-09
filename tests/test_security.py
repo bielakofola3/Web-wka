@@ -1,8 +1,11 @@
 import re
 import json
 import logging
+import time
+import hashlib
 
 import pytest
+import pyotp
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -12,8 +15,17 @@ from app import models
 from app.main import app
 from app.auth import create_user, hash_password, verify_password, is_common_password
 from app.security_logging import configure_security_logging, log_security_event, logger as security_logger
+from app.routes import limiter as route_limiter
+from app.mfa import encrypt_totp_secret, generate_recovery_codes
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    route_limiter.reset()
+    yield
+    route_limiter.reset()
 
 
 def test_security_events_are_written_to_private_rotating_log(tmp_path):
@@ -116,6 +128,13 @@ def authenticate_with_csrf(test_client):
         "csrf_token": token_match.group(1),
     }, follow_redirects=False)
     assert response.status_code == 303, response.text
+
+
+def get_csrf_token(test_client, path):
+    response = test_client.get(path)
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', response.text)
+    assert token_match is not None
+    return token_match.group(1)
 
 
 def post_login(test_client, username, password):
@@ -246,6 +265,113 @@ def test_anonymous_protected_redirect_is_logged(password_change_client, caplog):
     assert event["client_ip"] == "198.51.100.77"
     assert event["status_code"] == 303
     assert event["timestamp"].endswith("Z")
+
+
+def test_totp_enrollment_requires_verification_and_login_requires_second_factor(password_change_client):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+
+    setup_response = test_client.post(
+        "/account/mfa/totp/setup",
+        data={
+            "csrf_token": get_csrf_token(test_client, "/account/security"),
+            "password": "CurrentPass123!",
+        },
+    )
+    assert setup_response.status_code == 200
+    secret_match = re.search(r"<code>([A-Z2-7]{32})</code>", setup_response.text)
+    assert secret_match is not None
+    secret = secret_match.group(1)
+
+    enabled_response = test_client.post("/account/mfa/totp/verify", data={
+        "csrf_token": get_csrf_token(test_client, "/account/security"),
+        "code": pyotp.TOTP(secret).now(),
+    })
+    assert enabled_response.status_code == 200
+    assert "Zapisz kody odzyskiwania" in enabled_response.text
+    assert len(re.findall(r"<li><code>[A-F0-9]{16}</code></li>", enabled_response.text)) == 10
+
+    test_client.post("/logout", data={"csrf_token": get_csrf_token(test_client, "/")})
+    login_response = post_login(test_client, "passworduser", "CurrentPass123!")
+    assert login_response.status_code == 303
+    assert login_response.headers["location"] == "/login/mfa"
+
+    login_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
+    mfa_response = test_client.post("/login/mfa/totp", data={
+        "csrf_token": get_csrf_token(test_client, "/login/mfa"),
+        "code": login_code,
+    }, follow_redirects=False)
+    assert mfa_response.status_code == 303
+    assert mfa_response.headers["location"] == "/"
+
+    test_client.post("/logout", data={"csrf_token": get_csrf_token(test_client, "/")})
+    second_login = post_login(test_client, "passworduser", "CurrentPass123!")
+    assert second_login.headers["location"] == "/login/mfa"
+    replay_response = test_client.post("/login/mfa/totp", data={
+        "csrf_token": get_csrf_token(test_client, "/login/mfa"),
+        "code": login_code,
+    })
+    assert replay_response.status_code == 200
+    assert "Nieprawidłowy lub już użyty kod" in replay_response.text
+
+    recovery_code = re.search(r"<li><code>([A-F0-9]{16})</code></li>", enabled_response.text).group(1)
+    recovery_response = test_client.post("/login/mfa/totp", data={
+        "csrf_token": get_csrf_token(test_client, "/login/mfa"),
+        "code": recovery_code,
+    }, follow_redirects=False)
+    assert recovery_response.status_code == 303
+    assert recovery_response.headers["location"] == "/"
+
+
+def test_passkey_registration_options_create_one_time_challenge(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+
+    response = test_client.post("/account/mfa/passkey/options", data={
+        "csrf_token": get_csrf_token(test_client, "/account/security"),
+        "password": "CurrentPass123!",
+    })
+
+    assert response.status_code == 200
+    options = response.json()
+    assert options["challenge"]
+    assert options["rp"]["id"] == "localhost"
+    with session_factory() as db:
+        challenge = db.query(models.WebAuthnChallenge).one()
+        assert challenge.purpose == "registration"
+        assert challenge.consumed is False
+
+
+def test_recovery_codes_can_be_rotated_after_step_up(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    secret = pyotp.random_base32()
+    with session_factory() as db:
+        db.add(models.TOTPFactor(
+            user_id=1,
+            encrypted_secret=encrypt_totp_secret(secret),
+            enabled=True,
+            last_counter=-1,
+        ))
+        old_codes = generate_recovery_codes(db, 1)
+        db.commit()
+
+    response = test_client.post("/account/mfa/recovery/regenerate", data={
+        "csrf_token": get_csrf_token(test_client, "/account/security"),
+        "password": "CurrentPass123!",
+        "code": pyotp.TOTP(secret).now(),
+    })
+
+    assert response.status_code == 200
+    new_codes = re.findall(r"<li><code>([A-F0-9]{16})</code></li>", response.text)
+    assert len(new_codes) == 10
+    assert not set(old_codes) & set(new_codes)
+    with session_factory() as db:
+        stored_hashes = {item.code_hash for item in db.query(models.MFARecoveryCode).all()}
+    assert stored_hashes == {
+        hashlib.sha256(code.encode("ascii")).hexdigest()
+        for code in new_codes
+    }
 
 def test_password_hashing():
     plain = "SuperSecretPass123!"

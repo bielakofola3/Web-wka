@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Weryfikacja MFA{% endblock %}
+{% block content %}
+    <h2>Potwierdź logowanie</h2>
+    <p>Witaj, {{ user.username }}. Podaj kod z aplikacji uwierzytelniającej, kod odzyskiwania lub użyj passkeya.</p>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post" action="/login/mfa/totp">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Kod TOTP lub kod odzyskiwania<br><input name="code" required autocomplete="one-time-code" inputmode="numeric"></label>
+        <button type="submit">Zweryfikuj kod</button>
+    </form>
+    {% if has_passkeys %}
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="button" data-passkey-options="/login/mfa/passkey/options" data-passkey-verify="/login/mfa/passkey/verify">Użyj passkeya</button>
+        <p id="mfa-feedback" role="status" aria-live="polite"></p>
+        <script src="/static/mfa.js" defer></script>
+    {% endif %}
+{% endblock %}
