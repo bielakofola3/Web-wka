@@ -10,6 +10,11 @@
 - Nowa sesja przy logowaniu (`session.clear()`)
 - Wylogowanie czyści sesję po stronie serwera
 
+## Ochrona logowania
+- Limit 5 błędnych prób dla znormalizowanej nazwy użytkownika w ciągu 15 minut; kolejne próby są blokowane na 15 minut
+- Licznik obejmuje także nazwy użytkowników, które nie istnieją, i jest przechowywany w bazie, więc działa wspólnie dla instancji aplikacji
+- Udane logowanie czyści licznik; obowiązuje też osobny limit IP `5/minute`
+
 ## CSRF (W-06)
 - Losowy token CSRF przechowywany w sesji i dodany do każdego formularza POST
 - Porównanie tokenu przed wykonaniem operacji zmieniającej stan
@@ -46,5 +51,7 @@
 - Deploy z pipeline po merge (do skonfigurowania)
 
 ## Logi (W-30)
-- Logowanie udanych i nieudanych logowań z IP i czasem
-- Brak haseł w logach
+- Ustrukturyzowane zdarzenia JSON dla udanych, nieudanych i blokowanych logowań, wylogowań, zmian haseł oraz odmów HTTP 401/403
+- Każde zdarzenie zawiera czas UTC, nazwę użytkownika (lub `null` dla anonimowego żądania) i adres klienta widziany przez serwer
+- Hasła, tokeny CSRF i wartości z treści żądań nie są zapisywane
+- Za reverse proxy Uvicorn musi ufać wyłącznie konkretnym adresom proxy skonfigurowanym przez `FORWARDED_ALLOW_IPS`; proxy powinno nadpisywać przekazywane nagłówki, a port aplikacji nie może być dostępny z pominięciem proxy

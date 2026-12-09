@@ -14,8 +14,10 @@ load_dotenv()
 
 from .models import init_db
 from .routes import router
+from .security_logging import log_security_event
 
 app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None, debug=False)
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("mycoforum")
 SENSITIVE_QUERY_PARAMETERS = {
     "password",
@@ -89,6 +91,20 @@ async def security_headers(request: Request, call_next):
         response = PlainTextResponse("Not Found", status_code=404)
     else:
         response = await call_next(request)
+    access_denied = response.status_code in {401, 403} or (
+        response.status_code in {302, 303}
+        and response.headers.get("location") == "/login"
+    )
+    if access_denied:
+        session = request.scope.get("session", {})
+        username = session.get("username") if isinstance(session, dict) else None
+        log_security_event(
+            "access_denied",
+            request,
+            username=username if isinstance(username, str) else None,
+            status_code=response.status_code,
+            level=logging.WARNING,
+        )
     return add_security_headers(response)
 
 app.mount("/static", StaticFiles(directory="static"), name="static")

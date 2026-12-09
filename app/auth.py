@@ -1,7 +1,16 @@
 from passlib.context import CryptContext
+from sqlalchemy import case, delete
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
-from .models import User
+from .models import LoginAttempt, User
+import hashlib
 import os
+import time
+
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
+LOGIN_LOCKOUT_SECONDS = 15 * 60
 
 # Argon2id zgodnie z OWASP: m=65536 (64 MiB), t=3, p=4 lub minimalne m=19456, t=2, p=1
 pwd_context = CryptContext(
@@ -23,6 +32,59 @@ def get_user_by_username(db: Session, username: str):
 
 def get_user_by_email(db: Session, email: str):
     return db.query(User).filter(User.email == email).first()
+
+def _login_attempt_key(username: str) -> str:
+    normalized_username = username.strip().casefold()
+    return hashlib.sha256(normalized_username.encode("utf-8")).hexdigest()
+
+def is_login_locked(db: Session, username: str, now: int | None = None) -> bool:
+    current_time = int(time.time()) if now is None else now
+    attempt = db.get(LoginAttempt, _login_attempt_key(username))
+    return attempt is not None and attempt.locked_until is not None and attempt.locked_until > current_time
+
+def record_failed_login(db: Session, username: str, now: int | None = None) -> None:
+    current_time = int(time.time()) if now is None else now
+    username_key = _login_attempt_key(username)
+    expired_window = LoginAttempt.window_started_at <= current_time - LOGIN_FAILURE_WINDOW_SECONDS
+    updated_attempts = case(
+        (expired_window, 1),
+        else_=LoginAttempt.failed_attempts + 1,
+    )
+    values = {
+        "username_key": username_key,
+        "failed_attempts": 1,
+        "window_started_at": current_time,
+        "locked_until": None,
+    }
+    updates = {
+        "failed_attempts": updated_attempts,
+        "window_started_at": case(
+            (expired_window, current_time),
+            else_=LoginAttempt.window_started_at,
+        ),
+        "locked_until": case(
+            (updated_attempts >= LOGIN_FAILURE_LIMIT, current_time + LOGIN_LOCKOUT_SECONDS),
+            else_=None,
+        ),
+    }
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        statement = postgresql_insert(LoginAttempt).values(**values)
+    elif dialect == "sqlite":
+        statement = sqlite_insert(LoginAttempt).values(**values)
+    else:
+        raise RuntimeError(f"Unsupported database dialect for login rate limiting: {dialect}")
+    db.execute(statement.on_conflict_do_update(
+        index_elements=[LoginAttempt.username_key],
+        set_=updates,
+    ))
+    db.commit()
+
+def reset_login_attempts(db: Session, username: str) -> None:
+    db.execute(delete(LoginAttempt).where(
+        LoginAttempt.username_key == _login_attempt_key(username)
+    ))
+    db.commit()
 
 def create_user(db: Session, username: str, email: str, password: str) -> User:
     hashed = hash_password(password)

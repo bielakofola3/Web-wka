@@ -30,6 +30,8 @@ graph TD
 - **Auth**: Sesje serwerowe + Argon2id
 - **Deploy**: Docker + GitHub Actions
 
+Przy uruchomieniu za reverse proxy ustaw `FORWARDED_ALLOW_IPS` na adres lub CIDR zaufanego proxy (Uvicorn domyślnie ufa tylko loopbackowi). Nie ustawiaj `*`, jeśli aplikacja jest osiągalna spoza proxy. Uvicorn wtedy bezpiecznie wyznacza adres klienta z nagłówków forwardowanych; aplikacja nie ufa im samodzielnie.
+
 ## Decyzje bezpieczeństwa
 
 | Wymaganie | Implementacja |

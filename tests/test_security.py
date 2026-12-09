@@ -1,4 +1,6 @@
 import re
+import json
+import logging
 
 import pytest
 from sqlalchemy import create_engine
@@ -33,8 +35,41 @@ def password_change_client():
     with test_session_factory() as db:
         create_user(db, "passworduser", "password@example.com", "CurrentPass123!")
 
-    test_client = TestClient(app)
+    test_client = TestClient(app, client=("198.51.100.77", 12345))
     yield test_client, test_session_factory
+    app.dependency_overrides.pop(models.get_db, None)
+    engine.dispose()
+
+
+@pytest.fixture
+def login_rate_limit_client():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    models.Base.metadata.create_all(bind=engine)
+    test_session_factory = sessionmaker(bind=engine)
+
+    def override_get_db():
+        db = test_session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[models.get_db] = override_get_db
+    with test_session_factory() as db:
+        db.add_all([
+            models.User(username="targetuser", email="target@example.com", password_hash="stub-hash"),
+            models.User(username="otheruser", email="other@example.com", password_hash="stub-hash"),
+        ])
+        db.commit()
+
+    def make_client(ip_address):
+        return TestClient(app, client=(ip_address, 12345))
+
+    yield make_client, test_session_factory
     app.dependency_overrides.pop(models.get_db, None)
     engine.dispose()
 
@@ -49,6 +84,136 @@ def authenticate_with_csrf(test_client):
         "csrf_token": token_match.group(1),
     }, follow_redirects=False)
     assert response.status_code == 303, response.text
+
+
+def post_login(test_client, username, password):
+    form = test_client.get("/login")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+    return test_client.post("/login", data={
+        "username": username,
+        "password": password,
+        "csrf_token": token_match.group(1),
+    }, follow_redirects=False)
+
+
+def test_login_rate_limit_is_per_username_across_ips(login_rate_limit_client, monkeypatch):
+    make_client, _ = login_rate_limit_client
+    monkeypatch.setattr("app.routes.verify_password", lambda password, hashed: password == "CorrectPass123!")
+
+    for attempt in range(5):
+        response = post_login(
+            make_client(f"198.51.100.{attempt + 1}"),
+            "targetuser",
+            "WrongPass123!",
+        )
+        assert response.status_code == 200
+
+    blocked_response = post_login(
+        make_client("198.51.100.10"),
+        "targetuser",
+        "CorrectPass123!",
+    )
+    other_user_response = post_login(
+        make_client("198.51.100.11"),
+        "otheruser",
+        "CorrectPass123!",
+    )
+
+    assert blocked_response.status_code == 429
+    assert other_user_response.status_code == 303
+
+
+def test_successful_login_resets_failed_attempts(login_rate_limit_client, monkeypatch):
+    make_client, session_factory = login_rate_limit_client
+    monkeypatch.setattr("app.routes.verify_password", lambda password, hashed: password == "CorrectPass123!")
+
+    for attempt in range(4):
+        response = post_login(
+            make_client(f"203.0.113.{attempt + 1}"),
+            "targetuser",
+            "WrongPass123!",
+        )
+        assert response.status_code == 200
+
+    success_response = post_login(
+        make_client("203.0.113.10"),
+        "targetuser",
+        "CorrectPass123!",
+    )
+
+    assert success_response.status_code == 303
+    with session_factory() as db:
+        assert db.query(models.LoginAttempt).count() == 0
+
+
+def test_login_security_log_is_structured_and_does_not_trust_forwarded_ip(
+    login_rate_limit_client, monkeypatch, caplog
+):
+    make_client, _ = login_rate_limit_client
+    monkeypatch.setattr("app.routes.verify_password", lambda password, hashed: False)
+    test_client = make_client("198.51.100.42")
+    caplog.set_level(logging.INFO, logger="mycoforum.security")
+    form = test_client.get("/login")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+
+    response = test_client.post("/login", data={
+        "username": "targetuser",
+        "password": "NeverLogThisPassword123!",
+        "csrf_token": token_match.group(1),
+    }, headers={"X-Forwarded-For": "203.0.113.200"})
+
+    assert response.status_code == 200
+    event = next(
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "mycoforum.security" and '"event":"login_failed"' in record.getMessage()
+    )
+    assert event["username"] == "targetuser"
+    assert event["client_ip"] == "198.51.100.42"
+    assert event["timestamp"].endswith("Z")
+    assert "NeverLogThisPassword123!" not in caplog.text
+
+
+def test_access_denial_log_includes_user_ip_and_status(password_change_client, caplog):
+    test_client, _ = password_change_client
+    caplog.set_level(logging.WARNING, logger="mycoforum.security")
+    authenticate_with_csrf(test_client)
+    form = test_client.get("/account/password")
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', form.text)
+    assert token_match is not None
+
+    response = test_client.post("/post/1/delete", data={"csrf_token": token_match.group(1)})
+
+    assert response.status_code == 403
+    event = next(
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "mycoforum.security" and '"event":"access_denied"' in record.getMessage()
+    )
+    assert event["username"] == "passworduser"
+    assert event["client_ip"] == "198.51.100.77"
+    assert event["status_code"] == 403
+    assert event["timestamp"].endswith("Z")
+
+
+def test_anonymous_protected_redirect_is_logged(password_change_client, caplog):
+    test_client, _ = password_change_client
+    caplog.set_level(logging.WARNING, logger="mycoforum.security")
+
+    response = test_client.get("/account/password", follow_redirects=False)
+
+    assert response.status_code == 303
+    event = next(
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "mycoforum.security" and '"event":"access_denied"' in record.getMessage()
+    )
+    assert event["username"] is None
+    assert event["client_ip"] == "198.51.100.77"
+    assert event["status_code"] == 303
+    assert event["timestamp"].endswith("Z")
 
 def test_password_hashing():
     plain = "SuperSecretPass123!"

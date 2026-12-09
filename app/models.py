@@ -20,6 +20,13 @@ class User(Base):
     posts = relationship("Post", back_populates="author")
     comments = relationship("Comment", back_populates="author")
 
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    username_key = Column(String(64), primary_key=True)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    window_started_at = Column(Integer, nullable=False)
+    locked_until = Column(Integer, nullable=True)
+
 class Post(Base):
     __tablename__ = "posts"
     id = Column(Integer, primary_key=True, index=True)

@@ -8,14 +8,14 @@ from .models import get_db, User, Post, Comment
 from .csrf import get_csrf_token, verify_csrf_token
 from .auth import (
     hash_password, verify_password, get_user_by_username, get_user_by_email,
-    create_user, is_common_password
+    create_user, is_common_password, is_login_locked, record_failed_login,
+    reset_login_attempts,
 )
 import logging
+from .security_logging import log_security_event
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
-logger = logging.getLogger("mycoforum.security")
-logging.basicConfig(level=logging.INFO)
 
 limiter = Limiter(key_func=get_remote_address)
 
@@ -60,7 +60,7 @@ def register(
             "csrf_token": get_csrf_token(request)
         })
     user = create_user(db, username, email, password)
-    logger.info(f"Nowa rejestracja: {username} z IP {request.client.host}")
+    log_security_event("registration_succeeded", request, username=user.username)
     return RedirectResponse("/login", status_code=303)
 
 @router.get("/login", response_class=HTMLResponse)
@@ -79,25 +79,45 @@ def login(
     db: Session = Depends(get_db)
 ):
     verify_csrf_token(request, csrf_token)
+    if is_login_locked(db, username):
+        log_security_event(
+            "login_blocked",
+            request,
+            username=username,
+            status_code=429,
+            level=logging.WARNING,
+        )
+        return templates.TemplateResponse(request, "login.html", {
+            "error": "Nieprawidłowy login lub hasło",
+            "csrf_token": get_csrf_token(request)
+        }, status_code=429)
     user = get_user_by_username(db, username)
     if not user or not verify_password(password, user.password_hash):
-        logger.warning(f"Nieudane logowanie: {username} z IP {request.client.host}")
+        record_failed_login(db, username)
+        log_security_event("login_failed", request, username=username, level=logging.WARNING)
         return templates.TemplateResponse(request, "login.html", {
             "error": "Nieprawidłowy login lub hasło",
             "csrf_token": get_csrf_token(request)
         })
+    reset_login_attempts(db, username)
     # Nowa sesja
     request.session.clear()
     request.session["user_id"] = user.id
     request.session["username"] = user.username
     get_csrf_token(request)
-    logger.info(f"Logowanie: {username} z IP {request.client.host}")
+    log_security_event("login_succeeded", request, username=user.username)
     return RedirectResponse("/", status_code=303)
 
 @router.post("/logout")
 def logout(request: Request, csrf_token: str = Form("")):
     verify_csrf_token(request, csrf_token)
+    username = request.session.get("username")
     request.session.clear()
+    log_security_event(
+        "logout_succeeded",
+        request,
+        username=username if isinstance(username, str) else None,
+    )
     return RedirectResponse("/", status_code=303)
 
 @router.get("/account/password", response_class=HTMLResponse)
@@ -136,6 +156,12 @@ def change_password(
         error = "Nowe hasło jest zbyt słabe lub popularne (minimum 8 znaków)."
 
     if error:
+        log_security_event(
+            "password_change_denied",
+            request,
+            username=user.username,
+            level=logging.WARNING,
+        )
         return templates.TemplateResponse(request, "change_password.html", {
             "user": user,
             "csrf_token": get_csrf_token(request),
