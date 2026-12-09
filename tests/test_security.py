@@ -7,11 +7,43 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 from app import models
 from app.main import app
 from app.auth import create_user, hash_password, verify_password, is_common_password
+from app.security_logging import configure_security_logging, log_security_event, logger as security_logger
 
 client = TestClient(app)
+
+
+def test_security_events_are_written_to_private_rotating_log(tmp_path):
+    log_file = tmp_path / "private" / "security.log"
+    handler = configure_security_logging(log_file)
+    request = Request({
+        "type": "http",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/login",
+        "raw_path": b"/login",
+        "query_string": b"",
+        "headers": [],
+        "server": ("testserver", 80),
+        "client": ("192.0.2.10", 12345),
+        "http_version": "1.1",
+        "root_path": "",
+    })
+
+    try:
+        log_security_event("login_failed", request, username="testuser")
+        handler.flush()
+
+        event = json.loads(log_file.read_text(encoding="utf-8"))
+        assert event["event"] == "login_failed"
+        assert event["client_ip"] == "192.0.2.10"
+        assert log_file.stat().st_mode & 0o777 == 0o600
+    finally:
+        security_logger.removeHandler(handler)
+        handler.close()
 
 
 @pytest.fixture

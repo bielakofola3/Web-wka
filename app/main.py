@@ -14,7 +14,7 @@ load_dotenv()
 
 from .models import init_db
 from .routes import router
-from .security_logging import log_security_event
+from .security_logging import configure_security_logging, log_security_event
 
 app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None, debug=False)
 logging.basicConfig(level=logging.INFO)
@@ -114,6 +114,7 @@ app.include_router(router)
 
 @app.on_event("startup")
 def startup():
+    configure_security_logging()
     init_db()
 
 # Redirect HTTP→HTTPS jeśli za proxy (w prod ustawić)

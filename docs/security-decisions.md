@@ -54,4 +54,5 @@
 - Ustrukturyzowane zdarzenia JSON dla udanych, nieudanych i blokowanych logowań, wylogowań, zmian haseł oraz odmów HTTP 401/403
 - Każde zdarzenie zawiera czas UTC, nazwę użytkownika (lub `null` dla anonimowego żądania) i adres klienta widziany przez serwer
 - Hasła, tokeny CSRF i wartości z treści żądań nie są zapisywane
+- Logi zdarzeń trafiają do `logs/security.log` oraz na standardowe wyjście; plik rotuje po 10 MiB, zachowuje pięć kopii i ma uprawnienia `0600` (`SECURITY_LOG_FILE` zmienia ścieżkę)
 - Za reverse proxy Uvicorn musi ufać wyłącznie konkretnym adresom proxy skonfigurowanym przez `FORWARDED_ALLOW_IPS`; proxy powinno nadpisywać przekazywane nagłówki, a port aplikacji nie może być dostępny z pominięciem proxy

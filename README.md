@@ -32,6 +32,8 @@ graph TD
 
 Przy uruchomieniu za reverse proxy ustaw `FORWARDED_ALLOW_IPS` na adres lub CIDR zaufanego proxy (Uvicorn domyślnie ufa tylko loopbackowi). Nie ustawiaj `*`, jeśli aplikacja jest osiągalna spoza proxy. Uvicorn wtedy bezpiecznie wyznacza adres klienta z nagłówków forwardowanych; aplikacja nie ufa im samodzielnie.
 
+Zdarzenia bezpieczeństwa są zapisywane w `logs/security.log` (JSON Lines), a także wypisywane na standardowe wyjście. Plik rotuje po 10 MiB i zachowuje pięć kopii; ma uprawnienia `0600`. Ścieżkę można zmienić zmienną `SECURITY_LOG_FILE`. Katalog `logs/` jest ignorowany przez Git.
+
 ## Decyzje bezpieczeństwa
 
 | Wymaganie | Implementacja |
