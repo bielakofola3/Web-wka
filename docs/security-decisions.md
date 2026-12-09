@@ -9,6 +9,7 @@
 - SessionMiddleware z cookie: Secure, HttpOnly, SameSite=Lax
 - Nowa sesja przy logowaniu (`session.clear()`)
 - Wylogowanie czyści sesję po stronie serwera
+- Bezczynna sesja wygasa po 15 minutach, a sesja maksymalnie po 1 godzinie; po wygaśnięciu dostęp do chronionej funkcji wymaga ponownego logowania hasłem (`SESSION_IDLE_TIMEOUT_SECONDS`, `SESSION_MAX_AGE_SECONDS`)
 
 ## Ochrona logowania
 - Limit 5 błędnych prób dla znormalizowanej nazwy użytkownika w ciągu 15 minut; kolejne próby są blokowane na 15 minut
@@ -58,6 +59,8 @@
 ## CI/CD (W-21, W-24–W-28)
 - Testy przy każdym PR
 - Semgrep SAST
+- OWASP ZAP DAST uruchamiany przeciw aplikacji testowej
+- `Security deployment gate` wymaga powodzenia testów, SAST, audytu zależności i DAST; ustaw jako required status check na `main`, a przyszłe joby deploy uzależnij od `security-gate`
 - Dependabot / pip-audit
 - Secret scanning
 - Deploy z pipeline po merge (do skonfigurowania)

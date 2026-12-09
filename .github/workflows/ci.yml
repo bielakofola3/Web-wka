@@ -64,3 +64,72 @@ jobs:
         run: python -m pip install --upgrade pip pip-audit
       - name: Audit Python dependencies
         run: pip-audit -r requirements.txt
+
+  dast:
+    name: OWASP ZAP DAST
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: myco
+          POSTGRES_PASSWORD: myco
+          POSTGRES_DB: mycoforum_dast
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.12"
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Start application for DAST
+        env:
+          DATABASE_URL: postgresql+psycopg2://myco:myco@localhost:5432/mycoforum_dast
+          SECRET_KEY: dast-only-secret-key-not-used-in-production
+          CSRF_SECRET: dast-only-csrf-secret
+          FORCE_HTTPS: "false"
+        run: |
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/mycoforum-dast.log 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:8000/login --output /dev/null
+      - name: Run OWASP ZAP baseline DAST scan
+        run: >-
+          docker run --network host --rm
+          ghcr.io/zaproxy/zaproxy:stable
+          zap-baseline.py -t http://127.0.0.1:8000 -I -m 5
+
+  security-gate:
+    name: Security deployment gate
+    if: always()
+    needs:
+      - test
+      - semgrep
+      - dependency-audit
+      - dast
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every security check to pass
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+          SEMGREP_RESULT: ${{ needs.semgrep.result }}
+          DEPENDENCY_AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          DAST_RESULT: ${{ needs.dast.result }}
+        run: |
+          printf 'test=%s semgrep=%s dependency-audit=%s dast=%s\n' \
+            "$TEST_RESULT" "$SEMGREP_RESULT" "$DEPENDENCY_AUDIT_RESULT" "$DAST_RESULT"
+          if [[ "$TEST_RESULT" != "success" || \
+                "$SEMGREP_RESULT" != "success" || \
+                "$DEPENDENCY_AUDIT_RESULT" != "success" || \
+                "$DAST_RESULT" != "success" ]]; then
+            echo "Security checks failed or were skipped; deployment is blocked."
+            exit 1
+          fi

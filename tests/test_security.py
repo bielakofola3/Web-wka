@@ -498,6 +498,51 @@ def test_change_password_requires_authentication():
     assert response.headers["location"] == "/login"
 
 
+def test_idle_session_expires_and_requires_password_reentry(password_change_client, monkeypatch):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+    from app.session_security import SESSION_IDLE_TIMEOUT_SECONDS
+
+    expired_time = int(time.time()) + SESSION_IDLE_TIMEOUT_SECONDS + 1
+    monkeypatch.setattr("app.routes.time.time", lambda: expired_time)
+    expired_response = test_client.get("/account/password", follow_redirects=False)
+
+    assert expired_response.status_code == 303
+    assert expired_response.headers["location"] == "/login"
+    login_page = test_client.get("/login")
+    assert 'name="password"' in login_page.text
+
+    token_match = re.search(r'name="csrf_token" value="([^"]+)"', login_page.text)
+    assert token_match is not None
+    relogin_response = test_client.post("/login", data={
+        "username": "passworduser",
+        "password": "CurrentPass123!",
+        "csrf_token": token_match.group(1),
+    }, follow_redirects=False)
+    assert relogin_response.status_code == 303
+    assert relogin_response.headers["location"] == "/"
+
+
+def test_absolute_session_max_age_expires_even_with_recent_activity(password_change_client, monkeypatch):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+    from app.session_security import SESSION_MAX_AGE_SECONDS
+
+    login_time = int(time.time())
+    monkeypatch.setattr("app.routes.time.time", lambda: login_time + 10)
+    active_response = test_client.get("/account/password", follow_redirects=False)
+    assert active_response.status_code == 200
+
+    monkeypatch.setattr(
+        "app.routes.time.time",
+        lambda: login_time + SESSION_MAX_AGE_SECONDS + 1,
+    )
+    expired_response = test_client.get("/account/password", follow_redirects=False)
+
+    assert expired_response.status_code == 303
+    assert expired_response.headers["location"] == "/login"
+
+
 def test_change_password_requires_csrf_token(password_change_client):
     test_client, _ = password_change_client
     authenticate_with_csrf(test_client)
@@ -517,7 +562,13 @@ def test_security_headers():
     resp = client.get("/login")
     assert "X-Content-Type-Options" in resp.headers
     assert resp.headers["X-Content-Type-Options"] == "nosniff"
-    assert "Content-Security-Policy" in resp.headers
+    csp = resp.headers["Content-Security-Policy"]
+    assert "unsafe-inline" not in csp
+    assert "script-src 'self'" in csp
+    assert "style-src 'self'" in csp
+    assert "object-src 'none'" in csp
+    assert "base-uri 'self'" in csp
+    assert "form-action 'self'" in csp
 
 
 def test_debug_mode_is_disabled():

@@ -56,6 +56,27 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     user_id = request.session.get("user_id")
     if not user_id:
         return None
+    now = int(time.time())
+    authenticated_at = request.session.get("authenticated_at")
+    last_activity_at = request.session.get("last_activity_at")
+    from .session_security import SESSION_IDLE_TIMEOUT_SECONDS, SESSION_MAX_AGE_SECONDS
+
+    if (
+        not isinstance(authenticated_at, int)
+        or not isinstance(last_activity_at, int)
+        or now < last_activity_at
+        or now - last_activity_at > SESSION_IDLE_TIMEOUT_SECONDS
+        or now - authenticated_at > SESSION_MAX_AGE_SECONDS
+    ):
+        username = request.session.get("username")
+        request.session.clear()
+        log_security_event(
+            "session_expired",
+            request,
+            username=username if isinstance(username, str) else None,
+        )
+        return None
+    request.session["last_activity_at"] = now
     return db.query(User).filter(User.id == user_id).first()
 
 
@@ -75,9 +96,12 @@ def _pending_mfa_user(request: Request, db: Session) -> User | None:
 
 
 def _establish_login_session(request: Request, user: User) -> None:
+    now = int(time.time())
     request.session.clear()
     request.session["user_id"] = user.id
     request.session["username"] = user.username
+    request.session["authenticated_at"] = now
+    request.session["last_activity_at"] = now
     get_csrf_token(request)
     log_security_event("login_succeeded", request, username=user.username)
 

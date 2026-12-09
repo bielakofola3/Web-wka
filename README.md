@@ -34,6 +34,8 @@ Przy uruchomieniu za reverse proxy ustaw `FORWARDED_ALLOW_IPS` na adres lub CIDR
 
 Zdarzenia bezpieczeństwa są zapisywane w `logs/security.log` (JSON Lines), a także wypisywane na standardowe wyjście. Plik rotuje po 10 MiB i zachowuje pięć kopii; ma uprawnienia `0600`. Ścieżkę można zmienić zmienną `SECURITY_LOG_FILE`. Katalog `logs/` jest ignorowany przez Git.
 
+Sesja wymaga ponownego logowania po 15 minutach bezczynności (`SESSION_IDLE_TIMEOUT_SECONDS`) albo po maksymalnie godzinie od logowania (`SESSION_MAX_AGE_SECONDS`), także gdy użytkownik pozostaje aktywny. Domyślne wartości można nadpisać zmiennymi środowiskowymi.
+
 ## MFA
 
 Użytkownik może aktywować TOTP w ustawieniach konta (`/account/security`) lub dodać passkey. Po włączeniu MFA logowanie wymaga najpierw hasła, a potem skonfigurowanego czynnika. Pierwszy czynnik generuje jednorazowe kody odzyskiwania; należy zapisać je poza urządzeniem, bo wyświetlają się tylko raz. Kody można później odnowić po ponownym podaniu hasła i istniejącego MFA. Weryfikacja MFA jest ograniczona licznikiem prób i 5-minutowym czasem na dokończenie logowania.
@@ -80,3 +82,5 @@ Projekt został wygenerowany i ziterowany z pomocą Grok (xAI). Cały kod zosta�
 ## Repo publiczne
 
 Branch protection, CodeQL, secret scanning włączone na GitHubie.
+
+Pipeline zawiera DAST OWASP ZAP i końcowy check `Security deployment gate`, który kończy się niepowodzeniem, jeśli testy, SAST, audyt zależności lub DAST nie przejdą. Aby blokować merge do `main`, ustaw ten check jako wymagany w branch protection/ruleset. Repo nie zawiera obecnie joba wdrożeniowego; każdy dodany później job deploy musi zależeć od `security-gate` przez `needs: security-gate`.

@@ -6,6 +6,7 @@ nav a { margin-left: 1rem; }
 .btn, button { background: #4a7c59; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; }
 .btn:hover, button:hover { background: #2d5a3d; }
 .danger { background: #c0392b; }
+.inline-form { display: inline; }
 .posts li { margin: 0.5rem 0; }
 .meta, small { color: #666; }
 .content, .comment { margin: 1rem 0; padding: 0.5rem; background: #f8f9fa; border-radius: 4px; }

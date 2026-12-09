@@ -6,7 +6,7 @@
         <p class="meta">przez {{ post.author.username }} · {{ post.created_at.strftime('%Y-%m-%d %H:%M') }}</p>
         <div class="content">{{ post.content | e }}</div>
         {% if user and user.id == post.author_id %}
-            <form method="post" action="/post/{{ post.id }}/delete" style="display:inline">
+            <form method="post" action="/post/{{ post.id }}/delete" class="inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="danger">Usuń post</button>
             </form>

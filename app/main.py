@@ -14,6 +14,7 @@ load_dotenv()
 
 from .models import init_db
 from .routes import router
+from .session_security import SESSION_MAX_AGE_SECONDS
 from .security_logging import configure_security_logging, log_security_event
 
 app = FastAPI(title="MycoForum", docs_url=None, redoc_url=None, debug=False)
@@ -51,8 +52,11 @@ def add_security_headers(response: Response) -> Response:
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "object-src 'none'; "
         "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self'; "
         "img-src 'self' data:; "
         "frame-ancestors 'none'"
     )
@@ -73,7 +77,7 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
     session_cookie="myco_session",
-    max_age=3600,  # 1h
+    max_age=SESSION_MAX_AGE_SECONDS,
     same_site="lax",
     https_only=False,  # W prod True; lokalnie ustaw False jeśli HTTP
     path="/",
