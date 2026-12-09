@@ -2,8 +2,8 @@ import json
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Request, Form, HTTPException
-from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
+from fastapi import APIRouter, Depends, Request, Form, HTTPException, File, UploadFile
+from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse, FileResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from slowapi import Limiter
@@ -31,7 +31,6 @@ from .auth import (
     create_user, is_common_password, is_login_locked, record_failed_login,
     reset_login_attempts,
 )
-import logging
 from .security_logging import log_security_event
 from .mfa import (
     consume_recovery_code,
@@ -45,6 +44,7 @@ from .mfa import (
     make_webauthn_challenge,
     verify_totp,
 )
+from .uploads import save_post_image, resolve_upload_path, delete_post_image
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -136,6 +136,7 @@ def _record_mfa_recovery_codes(db: Session, user: User) -> list[str] | None:
         return None
     return generate_recovery_codes(db, user.id)
 
+
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, db: Session = Depends(get_db)):
     posts = db.query(Post).order_by(Post.created_at.desc()).limit(20).all()
@@ -144,11 +145,13 @@ def index(request: Request, db: Session = Depends(get_db)):
         "posts": posts, "user": user, "csrf_token": get_csrf_token(request)
     })
 
+
 @router.get("/register", response_class=HTMLResponse)
 def register_form(request: Request):
     return templates.TemplateResponse(request, "register.html", {
         "error": None, "csrf_token": get_csrf_token(request)
     })
+
 
 @router.post("/register")
 def register(
@@ -174,11 +177,13 @@ def register(
     log_security_event("registration_succeeded", request, username=user.username)
     return RedirectResponse("/login", status_code=303)
 
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
     return templates.TemplateResponse(request, "login.html", {
         "error": None, "csrf_token": get_csrf_token(request)
     })
+
 
 @router.post("/login")
 @limiter.limit("5/minute")
@@ -601,6 +606,7 @@ def delete_passkey(
     log_security_event("mfa_passkey_removed", request, username=user.username)
     return RedirectResponse("/account/security", status_code=303)
 
+
 @router.post("/logout")
 def logout(request: Request, csrf_token: str = Form("")):
     verify_csrf_token(request, csrf_token)
@@ -613,6 +619,7 @@ def logout(request: Request, csrf_token: str = Form("")):
     )
     return RedirectResponse("/", status_code=303)
 
+
 @router.get("/account/password", response_class=HTMLResponse)
 def change_password_form(request: Request, changed: bool = False, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -624,6 +631,7 @@ def change_password_form(request: Request, changed: bool = False, db: Session = 
         "error": None,
         "changed": changed,
     })
+
 
 @router.post("/account/password")
 @limiter.limit("5/minute")
@@ -668,14 +676,16 @@ def change_password(
     get_csrf_token(request)
     return RedirectResponse("/account/password?changed=true", status_code=303)
 
+
 @router.get("/post/new", response_class=HTMLResponse)
 def new_post_form(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(request, "new_post.html", {
-        "user": user, "csrf_token": get_csrf_token(request)
+        "user": user, "csrf_token": get_csrf_token(request), "error": None
     })
+
 
 @router.post("/post/new")
 def create_post(
@@ -683,19 +693,40 @@ def create_post(
     title: str = Form(...),
     content: str = Form(...),
     csrf_token: str = Form(""),
-    db: Session = Depends(get_db)
+    image: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
 ):
     verify_csrf_token(request, csrf_token)
     user = get_current_user(request, db)
     if not user:
         raise HTTPException(status_code=401)
-    # Walidacja
     if len(title) < 3 or len(title) > 200 or len(content) < 10:
         raise HTTPException(status_code=400, detail="Nieprawidłowe dane")
-    post = Post(title=title.strip(), content=content.strip(), author_id=user.id)
+
+    image_filename = None
+    if image is not None and image.filename:
+        image_filename = save_post_image(image)
+
+    post = Post(
+        title=title.strip(),
+        content=content.strip(),
+        image_filename=image_filename,
+        author_id=user.id,
+    )
     db.add(post)
     db.commit()
     return RedirectResponse(f"/post/{post.id}", status_code=303)
+
+
+@router.get("/uploads/{filename}")
+def serve_upload(filename: str):
+    file_path, media_type = resolve_upload_path(filename)
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
 
 @router.get("/post/{post_id}", response_class=HTMLResponse)
 def view_post(request: Request, post_id: int, db: Session = Depends(get_db)):
@@ -707,6 +738,7 @@ def view_post(request: Request, post_id: int, db: Session = Depends(get_db)):
         "post": post, "user": user, "comments": post.comments,
         "csrf_token": get_csrf_token(request)
     })
+
 
 @router.post("/post/{post_id}/comment")
 def add_comment(
@@ -727,20 +759,21 @@ def add_comment(
     db.commit()
     return RedirectResponse(f"/post/{post_id}", status_code=303)
 
+
 @router.post("/post/{post_id}/delete")
 def delete_post(
     request: Request,
     post_id: int,
     csrf_token: str = Form(""),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     verify_csrf_token(request, csrf_token)
     user = get_current_user(request, db)
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post or not user or post.author_id != user.id:
         raise HTTPException(status_code=403)
+    image_filename = post.image_filename
     db.delete(post)
     db.commit()
+    delete_post_image(image_filename)
     return RedirectResponse("/", status_code=303)
-
-# Podobnie edycja – do dodania

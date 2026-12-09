@@ -18,7 +18,8 @@ class PrivateRotatingFileHandler(RotatingFileHandler):
             flags |= os.O_NOFOLLOW
         descriptor = os.open(self.baseFilename, flags, 0o600)
         try:
-            os.fchmod(descriptor, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
             return os.fdopen(
                 descriptor,
                 self.mode,

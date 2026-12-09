@@ -5,6 +5,9 @@
         <h2>{{ post.title }}</h2>
         <p class="meta">przez {{ post.author.username }} · {{ post.created_at.strftime('%Y-%m-%d %H:%M') }}</p>
         <div class="content">{{ post.content | e }}</div>
+        {% if post.image_filename %}
+            <img src="/uploads/{{ post.image_filename }}" alt="Zdjęcie do posta" class="post-image">
+        {% endif %}
         {% if user and user.id == post.author_id %}
             <form method="post" action="/post/{{ post.id }}/delete" class="inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
