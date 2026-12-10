@@ -6,6 +6,7 @@ WORKDIR /app
 # Nie root
 RUN useradd -m -u 1000 myco && chown -R myco:myco /app
 USER myco
+ENV PATH="/home/myco/.local/bin:${PATH}"
 
 COPY --chown=myco:myco requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
