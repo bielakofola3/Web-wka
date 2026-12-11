@@ -625,3 +625,83 @@ def test_sensitive_query_is_rejected_before_https_redirect(monkeypatch):
 
     assert response.status_code == 400
     assert "location" not in response.headers
+
+def _make_png_bytes() -> bytes:
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (10, 10), color="green").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_post_image_upload_accepts_valid_png_and_serves_safely(
+    password_change_client, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+
+    response = test_client.post(
+        "/post/new",
+        data={
+            "title": "Borowik szlachetny",
+            "content": "Znalazłem pięknego borowika w lesie.",
+            "csrf_token": get_csrf_token(test_client, "/post/new"),
+        },
+        files={"image": ("grzyb.png", _make_png_bytes(), "image/png")},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    img_match = re.search(r'src="(/uploads/[a-f0-9]{32}\.png)"', response.text)
+    assert img_match is not None
+
+    img_resp = test_client.get(img_match.group(1))
+    assert img_resp.status_code == 200
+    assert img_resp.headers["content-type"] == "image/png"
+    assert img_resp.headers["x-content-type-options"] == "nosniff"
+
+
+def test_post_image_upload_rejects_disguised_script_file(
+    password_change_client, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+
+    response = test_client.post(
+        "/post/new",
+        data={
+            "title": "Podejrzany plik",
+            "content": "Próba wrzucenia SVG udającego JPG.",
+            "csrf_token": get_csrf_token(test_client, "/post/new"),
+        },
+        files={"image": ("evil.jpg", b"<svg onload=alert(1)>", "image/jpeg")},
+    )
+    assert response.status_code == 400
+
+
+def test_post_image_upload_rejects_oversized_file(
+    password_change_client, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+
+    oversized = b"\x00" * (5 * 1024 * 1024 + 1)
+    response = test_client.post(
+        "/post/new",
+        data={
+            "title": "Za duży plik",
+            "content": "Test przekroczenia limitu 5 MB.",
+            "csrf_token": get_csrf_token(test_client, "/post/new"),
+        },
+        files={"image": ("huge.png", oversized, "image/png")},
+    )
+    assert response.status_code == 413
+
+
+def test_upload_endpoint_blocks_path_traversal(tmp_path, monkeypatch):
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    response = client.get("/uploads/..%2Fapp%2Fmain.py")
+    assert response.status_code == 404

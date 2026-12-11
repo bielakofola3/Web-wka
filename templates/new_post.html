@@ -2,10 +2,14 @@
 {% block title %}Nowy post{% endblock %}
 {% block content %}
     <h2>Nowy post</h2>
-    <form method="post">
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Tytuł<br><input type="text" name="title" required minlength="3" maxlength="200"></label>
         <label>Treść<br><textarea name="content" required minlength="10" rows="10"></textarea></label>
+        <label>Zdjęcie (opcjonalne: JPG, PNG, WEBP, max 5 MB)<br>
+            <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
+        </label>
         <button type="submit">Opublikuj</button>
     </form>
 {% endblock %}
