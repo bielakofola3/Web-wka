@@ -1,5 +1,5 @@
 fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
+uvicorn[standard]>=0.55.0
 sqlalchemy>=2.0.36
 psycopg2-binary>=2.9.10
 passlib[argon2]>=1.7.4
