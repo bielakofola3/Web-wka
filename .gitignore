@@ -46,3 +46,4 @@ htmlcov/
 .pytest_cache/
 local_dev.db
 uploads/
+certs/
