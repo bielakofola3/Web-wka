@@ -2,12 +2,20 @@ services:
   db:
     image: postgres:16
     restart: unless-stopped
+    command: >
+      postgres
+      -c ssl=on
+      -c ssl_cert_file=/certs/server.crt
+      -c ssl_key_file=/certs/server.key
+      -c ssl_min_protocol_version=TLSv1.2
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
     networks:
       - backend
     healthcheck:
@@ -25,11 +33,15 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ./certs/ca.crt:/app/certs/ca.crt:ro
+      - uploads:/app/uploads
     networks:
       - backend
 
 volumes:
   pgdata:
+  uploads:
 
 networks:
   backend:
