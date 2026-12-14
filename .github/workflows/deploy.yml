@@ -1,0 +1,52 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AZURE_RESOURCE_GROUP: mycoforum-group
+  AZURE_VM_NAME: mycoforum
+  APP_URL: https://mycoforum-pw.online
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Logowanie do Azure (OIDC, bez haseł)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Wdrożenie na maszynie wirtualnej
+        run: |
+          out=$(az vm run-command invoke \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_VM_NAME" \
+            --command-id RunShellScript \
+            --scripts "sudo -u azureuser -H bash -lc 'set -euo pipefail; cd /home/azureuser/mycoforum; git fetch origin main; git checkout -q main; git reset --hard ${GITHUB_SHA}; docker compose up -d --build; docker compose ps; echo DEPLOY_OK'" \
+            --query "value[0].message" -o tsv)
+          echo "$out"
+          echo "$out" | grep -q DEPLOY_OK
+
+      - name: Sprawdzenie, czy strona odpowiada
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$APP_URL/login" || true)
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "Strona nie zwraca 200"
+          exit 1
