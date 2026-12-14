@@ -1,3 +1,17 @@
+x-app: &app-common
+  build: .
+  image: mycoforum-app
+  restart: unless-stopped
+  env_file: .env
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - ./certs/ca.crt:/app/certs/ca.crt:ro
+    - uploads:/app/uploads
+  networks:
+    - backend
+
 services:
   db:
     image: postgres:16
@@ -25,19 +39,14 @@ services:
       retries: 10
 
   app:
-    build: .
-    restart: unless-stopped
-    env_file: .env
-    depends_on:
-      db:
-        condition: service_healthy
+    <<: *app-common
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - ./certs/ca.crt:/app/certs/ca.crt:ro
-      - uploads:/app/uploads
-    networks:
-      - backend
+
+  app2:
+    <<: *app-common
+    ports:
+      - "127.0.0.1:8001:8000"
 
 volumes:
   pgdata:
