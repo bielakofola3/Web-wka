@@ -11,7 +11,7 @@ Aplikacja działa na jednej maszynie wirtualnej w Azure (Ubuntu 24.04 LTS). Ruch
 
 ## 2. Diagram architektury
 
-mermaid
+```mermaid
 flowchart LR
     U["Użytkownik"] -->|"HTTPS 443, TLS 1.2 i 1.3"| N
 
@@ -29,7 +29,7 @@ flowchart LR
     end
 
     GH["GitHub Actions: Deploy"] -->|"OIDC i az vm run-command, bez SSH"| VM
-
+```
 ## 3. Komponenty
 
 | Komponent | Opis |
