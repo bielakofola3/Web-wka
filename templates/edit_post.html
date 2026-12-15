@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Edytuj post{% endblock %}
+{% block content %}
+    <h2>Edytuj post</h2>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post" action="/post/{{ post.id }}/edit">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Tytuł<br><input type="text" name="title" required minlength="3" maxlength="200" value="{{ title }}"></label>
+        <label>Treść<br><textarea name="content" required minlength="10" maxlength="10000" rows="10">{{ content }}</textarea></label>
+        <button type="submit">Zapisz zmiany</button>
+        <a href="/post/{{ post.id }}">Anuluj</a>
+    </form>
+{% endblock %}

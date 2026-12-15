@@ -51,6 +51,10 @@ templates = Jinja2Templates(directory="templates")
 
 limiter = Limiter(key_func=get_remote_address)
 
+POST_TITLE_MIN, POST_TITLE_MAX = 3, 200
+POST_CONTENT_MIN, POST_CONTENT_MAX = 10, 10000
+COMMENT_MIN, COMMENT_MAX = 2, 2000
+
 
 def get_current_user(request: Request, db: Session = Depends(get_db)):
     user_id = request.session.get("user_id")
@@ -758,6 +762,108 @@ def add_comment(
     db.add(comment)
     db.commit()
     return RedirectResponse(f"/post/{post_id}", status_code=303)
+
+
+@router.get("/post/{post_id}/edit", response_class=HTMLResponse)
+def edit_post_form(request: Request, post_id: int, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    post = db.query(Post).filter(Post.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404)
+    if post.author_id != user.id:
+        raise HTTPException(status_code=403)
+    return templates.TemplateResponse(request, "edit_post.html", {
+        "user": user, "post": post, "title": post.title, "content": post.content,
+        "csrf_token": get_csrf_token(request), "error": None,
+    })
+
+
+@router.post("/post/{post_id}/edit")
+def edit_post(
+    request: Request,
+    post_id: int,
+    title: str = Form(...),
+    content: str = Form(...),
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    verify_csrf_token(request, csrf_token)
+    user = get_current_user(request, db)
+    if not user:
+        raise HTTPException(status_code=401)
+    post = db.query(Post).filter(Post.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404)
+    if post.author_id != user.id:
+        raise HTTPException(status_code=403)
+
+    title = title.strip()
+    content = content.strip()
+    if not (POST_TITLE_MIN <= len(title) <= POST_TITLE_MAX) or not (
+        POST_CONTENT_MIN <= len(content) <= POST_CONTENT_MAX
+    ):
+        return templates.TemplateResponse(request, "edit_post.html", {
+            "user": user, "post": post, "title": title, "content": content,
+            "csrf_token": get_csrf_token(request),
+            "error": (
+                f"Tytuł: {POST_TITLE_MIN}-{POST_TITLE_MAX} znaków, "
+                f"treść: {POST_CONTENT_MIN}-{POST_CONTENT_MAX} znaków."
+            ),
+        }, status_code=400)
+
+    post.title = title
+    post.content = content
+    db.commit()
+    return RedirectResponse(f"/post/{post.id}", status_code=303)
+
+
+@router.get("/comment/{comment_id}/edit", response_class=HTMLResponse)
+def edit_comment_form(request: Request, comment_id: int, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    comment = db.query(Comment).filter(Comment.id == comment_id).first()
+    if not comment:
+        raise HTTPException(status_code=404)
+    if comment.author_id != user.id:
+        raise HTTPException(status_code=403)
+    return templates.TemplateResponse(request, "edit_comment.html", {
+        "user": user, "comment": comment, "content": comment.content,
+        "csrf_token": get_csrf_token(request), "error": None,
+    })
+
+
+@router.post("/comment/{comment_id}/edit")
+def edit_comment(
+    request: Request,
+    comment_id: int,
+    content: str = Form(...),
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    verify_csrf_token(request, csrf_token)
+    user = get_current_user(request, db)
+    if not user:
+        raise HTTPException(status_code=401)
+    comment = db.query(Comment).filter(Comment.id == comment_id).first()
+    if not comment:
+        raise HTTPException(status_code=404)
+    if comment.author_id != user.id:
+        raise HTTPException(status_code=403)
+
+    content = content.strip()
+    if not (COMMENT_MIN <= len(content) <= COMMENT_MAX):
+        return templates.TemplateResponse(request, "edit_comment.html", {
+            "user": user, "comment": comment, "content": content,
+            "csrf_token": get_csrf_token(request),
+            "error": f"Komentarz: {COMMENT_MIN}-{COMMENT_MAX} znaków.",
+        }, status_code=400)
+
+    comment.content = content
+    db.commit()
+    return RedirectResponse(f"/post/{comment.post_id}", status_code=303)
 
 
 @router.post("/post/{post_id}/delete")

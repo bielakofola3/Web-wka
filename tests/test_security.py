@@ -705,3 +705,267 @@ def test_upload_endpoint_blocks_path_traversal(tmp_path, monkeypatch):
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
     response = client.get("/uploads/..%2Fapp%2Fmain.py")
     assert response.status_code == 404
+
+
+def _create_post(test_client, title="Borowik szlachetny", content="Znalazłem pięknego borowika w lesie."):
+    response = test_client.post(
+        "/post/new",
+        data={
+            "title": title,
+            "content": content,
+            "csrf_token": get_csrf_token(test_client, "/post/new"),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    return int(response.headers["location"].rsplit("/", 1)[1])
+
+
+def _create_comment(test_client, session_factory, post_id, content="Świetne znalezisko!"):
+    response = test_client.post(
+        f"/post/{post_id}/comment",
+        data={"content": content, "csrf_token": get_csrf_token(test_client, f"/post/{post_id}")},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    with session_factory() as db:
+        return db.query(models.Comment).order_by(models.Comment.id.desc()).first().id
+
+
+def _login_second_user(session_factory):
+    with session_factory() as db:
+        create_user(db, "seconduser", "second@example.com", "SecondPass123!")
+    other_client = TestClient(app, client=("198.51.100.78", 12345))
+    response = post_login(other_client, "seconduser", "SecondPass123!")
+    assert response.status_code == 303
+    return other_client
+
+
+def _stored_post(session_factory, post_id):
+    with session_factory() as db:
+        post = db.query(models.Post).filter(models.Post.id == post_id).first()
+        return post.title, post.content
+
+
+def test_author_can_edit_own_post(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+
+    form = test_client.get(f"/post/{post_id}/edit")
+    assert form.status_code == 200
+    assert "Borowik szlachetny" in form.text
+
+    response = test_client.post(
+        f"/post/{post_id}/edit",
+        data={
+            "title": "Borowik szlachetny (poprawione)",
+            "content": "Zaktualizowana treść posta o borowiku.",
+            "csrf_token": get_csrf_token(test_client, f"/post/{post_id}/edit"),
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "Borowik szlachetny (poprawione)" in response.text
+    assert "Zaktualizowana treść posta o borowiku." in response.text
+    assert "edytowano" in response.text
+
+
+def test_edit_post_requires_valid_csrf_token(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+
+    response = test_client.post(
+        f"/post/{post_id}/edit",
+        data={"title": "Zmieniony tytuł", "content": "Zmieniona treść posta.", "csrf_token": "bad-token"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    assert _stored_post(session_factory, post_id) == (
+        "Borowik szlachetny", "Znalazłem pięknego borowika w lesie.",
+    )
+
+
+def test_edit_post_is_forbidden_for_non_author(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    other_client = _login_second_user(session_factory)
+
+    assert other_client.get(f"/post/{post_id}/edit", follow_redirects=False).status_code == 403
+    response = other_client.post(
+        f"/post/{post_id}/edit",
+        data={
+            "title": "Przejęty tytuł",
+            "content": "Próba edycji cudzego posta.",
+            "csrf_token": get_csrf_token(other_client, "/post/new"),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    assert _stored_post(session_factory, post_id) == (
+        "Borowik szlachetny", "Znalazłem pięknego borowika w lesie.",
+    )
+
+
+def test_edit_post_requires_login(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    anonymous = TestClient(app, client=("198.51.100.79", 12345))
+
+    form = anonymous.get(f"/post/{post_id}/edit", follow_redirects=False)
+    assert form.status_code == 303
+    assert form.headers["location"] == "/login"
+
+    response = anonymous.post(
+        f"/post/{post_id}/edit",
+        data={"title": "Anonimowa zmiana", "content": "Anonimowa zmiana treści.", "csrf_token": ""},
+        follow_redirects=False,
+    )
+    assert response.status_code in (401, 403)
+    assert _stored_post(session_factory, post_id)[0] == "Borowik szlachetny"
+
+
+def test_edit_post_returns_404_for_missing_post(password_change_client):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+
+    assert test_client.get("/post/9999/edit").status_code == 404
+    response = test_client.post(
+        "/post/9999/edit",
+        data={
+            "title": "Nie istnieje",
+            "content": "Ten post nie istnieje w bazie.",
+            "csrf_token": get_csrf_token(test_client, "/post/new"),
+        },
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("title,content", [
+    ("ab", "Poprawna treść posta."),
+    ("a" * 201, "Poprawna treść posta."),
+    ("Poprawny tytuł", "krótka"),
+    ("Poprawny tytuł", "x" * 10001),
+])
+def test_edit_post_validates_length(password_change_client, title, content):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+
+    response = test_client.post(
+        f"/post/{post_id}/edit",
+        data={"title": title, "content": content, "csrf_token": get_csrf_token(test_client, f"/post/{post_id}/edit")},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert _stored_post(session_factory, post_id) == (
+        "Borowik szlachetny", "Znalazłem pięknego borowika w lesie.",
+    )
+
+
+def test_edited_post_content_is_escaped(password_change_client):
+    test_client, _ = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+
+    test_client.post(
+        f"/post/{post_id}/edit",
+        data={
+            "title": "<script>alert(1)</script>",
+            "content": "<img src=x onerror=alert(1)> treść posta",
+            "csrf_token": get_csrf_token(test_client, f"/post/{post_id}/edit"),
+        },
+        follow_redirects=False,
+    )
+
+    for path in (f"/post/{post_id}", f"/post/{post_id}/edit"):
+        page = test_client.get(path).text
+        assert "<script>alert(1)</script>" not in page
+        assert "<img src=x onerror=alert(1)>" not in page
+        assert "&lt;script&gt;" in page
+
+
+def test_author_can_edit_own_comment(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    comment_id = _create_comment(test_client, session_factory, post_id)
+
+    assert test_client.get(f"/comment/{comment_id}/edit").status_code == 200
+    response = test_client.post(
+        f"/comment/{comment_id}/edit",
+        data={
+            "content": "Poprawiony komentarz.",
+            "csrf_token": get_csrf_token(test_client, f"/comment/{comment_id}/edit"),
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert "Poprawiony komentarz." in response.text
+    assert "Świetne znalezisko!" not in response.text
+
+
+def test_edit_comment_is_forbidden_for_non_author_and_requires_csrf(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    comment_id = _create_comment(test_client, session_factory, post_id)
+    other_client = _login_second_user(session_factory)
+
+    assert other_client.get(f"/comment/{comment_id}/edit", follow_redirects=False).status_code == 403
+    forbidden = other_client.post(
+        f"/comment/{comment_id}/edit",
+        data={"content": "Cudza edycja komentarza.", "csrf_token": get_csrf_token(other_client, "/post/new")},
+        follow_redirects=False,
+    )
+    bad_csrf = test_client.post(
+        f"/comment/{comment_id}/edit",
+        data={"content": "Zła wartość tokenu.", "csrf_token": "bad-token"},
+        follow_redirects=False,
+    )
+
+    assert forbidden.status_code == 403
+    assert bad_csrf.status_code == 403
+    with session_factory() as db:
+        assert db.query(models.Comment).first().content == "Świetne znalezisko!"
+
+
+@pytest.mark.parametrize("content", ["a", "x" * 2001])
+def test_edit_comment_validates_length(password_change_client, content):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    comment_id = _create_comment(test_client, session_factory, post_id)
+
+    response = test_client.post(
+        f"/comment/{comment_id}/edit",
+        data={"content": content, "csrf_token": get_csrf_token(test_client, f"/comment/{comment_id}/edit")},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    with session_factory() as db:
+        assert db.query(models.Comment).first().content == "Świetne znalezisko!"
+
+
+def test_edit_links_are_shown_only_to_the_author(password_change_client):
+    test_client, session_factory = password_change_client
+    authenticate_with_csrf(test_client)
+    post_id = _create_post(test_client)
+    comment_id = _create_comment(test_client, session_factory, post_id)
+    other_client = _login_second_user(session_factory)
+
+    own_page = test_client.get(f"/post/{post_id}").text
+    other_page = other_client.get(f"/post/{post_id}").text
+
+    assert f"/post/{post_id}/edit" in own_page
+    assert f"/comment/{comment_id}/edit" in own_page
+    assert f"/post/{post_id}/edit" not in other_page
+    assert f"/comment/{comment_id}/edit" not in other_page
