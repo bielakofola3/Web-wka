@@ -79,7 +79,7 @@ app.add_middleware(
     session_cookie="myco_session",
     max_age=SESSION_MAX_AGE_SECONDS,
     same_site="lax",
-    https_only=False,  # W prod True; lokalnie ustaw False jeśli HTTP
+    https_only=os.getenv("FORCE_HTTPS", "false").lower() == "true",
     path="/",
 )
 
