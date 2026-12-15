@@ -13,28 +13,29 @@ Aplikacja umożliwia:
 - Nagłówki bezpieczeństwa
 - Rate limiting przy logowaniu
 
-## Architektura
+## Diagram architektury
+
 
 ```mermaid
-graph TD
-    U[Użytkownik] -->|HTTPS| LB[Load Balancer / Reverse Proxy]
-    LB -->|HTTPS| APP[FastAPI App]
-    APP -->|TLS| DB[(PostgreSQL)]
-    APP -->|Logs| LOGS[Centralne logi]
-    CI[GitHub Actions] -->|Deploy| CLOUD[Chmura publiczna]
+flowchart LR
+    U["Użytkownik"] -->|"HTTPS 443, TLS 1.2 i 1.3"| N
+
+    subgraph VM["Azure VM mycoforum, Ubuntu 24.04. NSG i ufw: 80 i 443 z internetu, 22 tylko z dozwolonych IP"]
+        N["nginx: TLS, reverse proxy, load balancer"]
+        subgraph DC["Docker Compose, sieć backend"]
+            A1["app :8000, FastAPI, użytkownik nie-root"]
+            A2["app2 :8001, FastAPI, użytkownik nie-root"]
+            DB[("PostgreSQL 16, TLS verify-full, bez opublikowanego portu")]
+        end
+        N -->|"HTTP, tylko 127.0.0.1"| A1
+        N -->|"HTTP, tylko 127.0.0.1"| A2
+        A1 -->|"TLS"| DB
+        A2 -->|"TLS"| DB
+    end
+
+    GH["GitHub Actions: Deploy"] -->|"OIDC i az vm run-command, bez SSH"| VM
 ```
 
-- **Frontend**: Jinja2 templates (SSR) – łatwiejsza kontrola XSS
-- **Backend**: FastAPI + Starlette
-- **Baza**: PostgreSQL (osobno, niedostępna z internetu)
-- **Auth**: Sesje serwerowe + Argon2id
-- **Deploy**: Docker + GitHub Actions
-
-Przy uruchomieniu za reverse proxy ustaw `FORWARDED_ALLOW_IPS` na adres lub CIDR zaufanego proxy (Uvicorn domyślnie ufa tylko loopbackowi). Nie ustawiaj `*`, jeśli aplikacja jest osiągalna spoza proxy. Uvicorn wtedy bezpiecznie wyznacza adres klienta z nagłówków forwardowanych; aplikacja nie ufa im samodzielnie.
-
-Zdarzenia bezpieczeństwa są zapisywane w `logs/security.log` (JSON Lines), a także wypisywane na standardowe wyjście. Plik rotuje po 10 MiB i zachowuje pięć kopii; ma uprawnienia `0600`. Ścieżkę można zmienić zmienną `SECURITY_LOG_FILE`. Katalog `logs/` jest ignorowany przez Git.
-
-Sesja wymaga ponownego logowania po 15 minutach bezczynności (`SESSION_IDLE_TIMEOUT_SECONDS`) albo po maksymalnie godzinie od logowania (`SESSION_MAX_AGE_SECONDS`), także gdy użytkownik pozostaje aktywny. Domyślne wartości można nadpisać zmiennymi środowiskowymi.
 
 ## MFA
 
