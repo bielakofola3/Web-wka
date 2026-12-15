@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AZURE_RESOURCE_GROUP: mycoforum-group
+  AZURE_RESOURCE_GROUP: mycoforum_group
   AZURE_VM_NAME: mycoforum
   APP_URL: https://mycoforum-pw.online
 
