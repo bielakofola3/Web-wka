@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Edytuj komentarz{% endblock %}
+{% block content %}
+    <h2>Edytuj komentarz</h2>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post" action="/comment/{{ comment.id }}/edit">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Treść<br><textarea name="content" required minlength="2" maxlength="2000" rows="5">{{ content }}</textarea></label>
+        <button type="submit">Zapisz zmiany</button>
+        <a href="/post/{{ comment.post_id }}">Anuluj</a>
+    </form>
+{% endblock %}
