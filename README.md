@@ -79,3 +79,10 @@ Projekt został stworzony z pomocą AI. Cały kod został zweryfikowany przez ze
 Branch protection, CodeQL, secret scanning włączone na GitHubie.
 
 Pipeline zawiera DAST OWASP ZAP i końcowy check `Security deployment gate`, który kończy się niepowodzeniem, jeśli testy, SAST, audyt zależności lub DAST nie przejdą. Aby blokować merge do `main`, ustaw ten check jako wymagany w branch protection/ruleset. Repo nie zawiera obecnie joba wdrożeniowego; każdy dodany później job deploy musi zależeć od `security-gate` przez `needs: security-gate`.
+
+## 8. Podział pracy
+
+| Osoba | Zakres |
+|---|---|
+| Maciej Majchrzak, Michał Pawlik | Kod aplikacji, uwierzytelnianie, sesje, CSRF, MFA, upload, logi bezpieczeństwa, testy, workflow CI (testy, Semgrep, audyt zależności, ZAP), ustawienia repozytorium (ochrona gałęzi, skanowanie sekretów) |
+| Paweł Giebel | Serwer i sieć (Azure, NSG, ufw), domena i HTTPS, nginx i load balancer, baza (konto z minimalnymi uprawnieniami, TLS), Docker Compose, automatyczny deploy, skany bezpieczeństwa |
